@@ -1,0 +1,209 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Petrel Bench</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; }
+    body {
+      font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+      background: #0c0e10; color: #d4d8dd; font-size: 13px; line-height: 1.5;
+      display: flex; flex-direction: column;
+    }
+    header {
+      display: flex; align-items: baseline; gap: 18px;
+      padding: 14px 20px; border-bottom: 1px solid #22262c;
+    }
+    header h1 { font-size: 16px; color: #e8ecf0; }
+    header .sub { color: #79828d; font-size: 12px; }
+    .live { margin-left: auto; display: flex; gap: 22px; }
+    .live .metric { text-align: right; }
+    .live .metric .label { color: #6b737e; font-size: 11px; letter-spacing: .06em; }
+    .live .metric .value { color: #e8ecf0; font-size: 17px; }
+    .live .metric .value small { color: #79828d; font-size: 11px; }
+    main { flex: 1; display: flex; min-height: 0; }
+    section { padding: 16px 20px; overflow-y: auto; }
+    #left { flex: 1.4; border-right: 1px solid #1c1f24; }
+    #right { flex: 1; }
+    h2 { font-size: 12px; font-weight: 400; letter-spacing: .08em; color: #6b737e; margin: 4px 0 10px; }
+    button {
+      font: inherit; font-size: 12.5px; cursor: pointer;
+      background: #15181d; color: #d4d8dd; border: 1px solid #2a2f36;
+      border-radius: 5px; padding: 7px 14px; margin-right: 8px;
+    }
+    button:hover { border-color: #6ea8fe; color: #fff; }
+    button.primary { border-color: #2f4a75; color: #6ea8fe; }
+    button:disabled { opacity: .45; cursor: wait; }
+    #status { color: #79828d; font-size: 12px; margin: 10px 0 4px; min-height: 18px; }
+    table { border-collapse: collapse; width: 100%; margin-top: 10px; font-size: 12px; }
+    th, td { border-bottom: 1px solid #1c1f24; padding: 5px 8px; text-align: left; vertical-align: top; }
+    th { color: #6b737e; font-weight: 400; }
+    .pass { color: #5fb878; } .fail { color: #e06c6c; }
+    .skipped, .unsupported { color: #d8a24a; }
+    canvas { background: #101317; border: 1px solid #22262c; width: 100%; }
+    .spark { height: 70px; margin-top: 6px; }
+    .chart { height: 240px; margin-top: 6px; }
+    .export-path { color: #79828d; font-size: 11.5px; margin-top: 8px; word-break: break-all; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Petrel Bench</h1>
+    <span class="sub">real workloads · no fabricated numbers</span>
+    <div class="live">
+      <div class="metric"><div class="label">CPU</div><div class="value" id="cpu">—</div></div>
+      <div class="metric"><div class="label">RAM (RSS)</div><div class="value" id="rss">—</div></div>
+      <div class="metric"><div class="label">FPS</div><div class="value" id="fps">—</div></div>
+    </div>
+  </header>
+
+  <main>
+    <section id="left">
+      <h2>QUICK SUITE (IPC · EVENTS · MEMORY · FILESYSTEM · DATABASE)</h2>
+      <button id="run" class="primary">Run quick suite</button>
+      <button id="export" disabled>Export JSON/CSV/HTML</button>
+      <div id="status">Idle. Live CPU/RAM poll every second from Rust.</div>
+      <div class="export-path" id="export-path"></div>
+      <table>
+        <thead><tr><th>Category</th><th>Benchmark</th><th>Status</th><th>Mean</th><th>P95</th><th>Unit</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </section>
+
+    <section id="right">
+      <h2>LIVE CPU %</h2>
+      <canvas id="cpu-chart" class="spark" width="520" height="70"></canvas>
+      <h2 style="margin-top:18px">LIVE RSS (MiB)</h2>
+      <canvas id="rss-chart" class="spark" width="520" height="70"></canvas>
+      <h2 style="margin-top:18px">IPC MEAN LATENCY (ns/op)</h2>
+      <canvas id="ipc-chart" class="chart" width="520" height="240"></canvas>
+    </section>
+  </main>
+
+  <script>
+    const invoke = (cmd, payload) => window.__petrel__.invoke(cmd, payload || {});
+    const $ = (id) => document.getElementById(id);
+    const cpuHist = [], rssHist = [];
+
+    function drawSpark(canvas, data, color, fmt) {
+      const ctx = canvas.getContext('2d');
+      const w = canvas.width, h = canvas.height;
+      ctx.fillStyle = '#101317'; ctx.fillRect(0, 0, w, h);
+      if (!data.length) return;
+      const max = Math.max(...data) * 1.15 || 1;
+      ctx.strokeStyle = color; ctx.lineWidth = 1.5; ctx.beginPath();
+      data.forEach((v, i) => {
+        const x = (i / Math.max(1, data.length - 1)) * (w - 8) + 4;
+        const y = h - (v / max) * (h - 10) - 5;
+        i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+      ctx.fillStyle = '#79828d';
+      ctx.fillText(fmt(data[data.length - 1]), 6, 12);
+    }
+
+    async function pollSample() {
+      try {
+        const s = await invoke('sample');
+        $('cpu').innerHTML = s.cpu_percent.toFixed(1) + ' <small>%</small>';
+        $('rss').innerHTML = (s.rss_bytes / 1048576).toFixed(1) + ' <small>MiB</small>';
+        cpuHist.push(s.cpu_percent); rssHist.push(s.rss_bytes / 1048576);
+        if (cpuHist.length > 90) cpuHist.shift();
+        if (rssHist.length > 90) rssHist.shift();
+        drawSpark($('cpu-chart'), cpuHist, '#6ea8fe', v => v.toFixed(1) + '%');
+        drawSpark($('rss-chart'), rssHist, '#5fb878', v => v.toFixed(1) + ' MiB');
+      } catch (e) { /* bridge unavailable outside Petrel */ }
+    }
+    setInterval(pollSample, 1000);
+    pollSample();
+
+    // FPS meter via requestAnimationFrame (real frames in this WebView).
+    let frames = 0, lastFpsT = performance.now();
+    function fpsLoop() {
+      frames++;
+      const now = performance.now();
+      if (now - lastFpsT >= 1000) {
+        $('fps').innerHTML = Math.round(frames * 1000 / (now - lastFpsT)) + ' <small>fps</small>';
+        frames = 0; lastFpsT = now;
+      }
+      requestAnimationFrame(fpsLoop);
+    }
+    requestAnimationFrame(fpsLoop);
+
+    function renderResults(results) {
+      const rows = $('rows');
+      rows.innerHTML = '';
+      const ipcData = [];
+      let pass = 0, fail = 0;
+      for (const r of results) {
+        if (r.status === 'pass') pass++;
+        if (r.status === 'fail') fail++;
+        const tr = document.createElement('tr');
+        const mean = r.stats ? r.stats.mean.toFixed(1) : '—';
+        const p95 = r.stats ? r.stats.p95.toFixed(1) : '—';
+        const detail = r.error || r.note || '';
+        tr.innerHTML =
+          '<td></td><td></td>' +
+          '<td class="' + r.status + '">' + r.status + '</td>' +
+          '<td>' + mean + '</td><td>' + p95 + '</td><td>' + (r.unit || '') + '</td>';
+        tr.children[0].textContent = r.category;
+        tr.children[1].textContent = r.name + (detail ? ' — ' + detail : '');
+        rows.appendChild(tr);
+        if (r.category === 'ipc' && r.stats) ipcData.push([r.name, r.stats.mean]);
+      }
+      $('status').textContent = 'Done: ' + pass + ' pass, ' + fail + ' fail (' + results.length + ' total)';
+      $('export').disabled = false;
+      drawBars(ipcData);
+    }
+
+    function drawBars(data) {
+      const canvas = $('ipc-chart');
+      const ctx = canvas.getContext('2d');
+      const w = canvas.width, h = canvas.height;
+      ctx.fillStyle = '#101317'; ctx.fillRect(0, 0, w, h);
+      if (!data.length) {
+        ctx.fillStyle = '#79828d';
+        ctx.fillText('run the suite to populate IPC means', 10, 20);
+        return;
+      }
+      const max = Math.max(...data.map(d => d[1]));
+      const bw = Math.max(4, Math.min(34, (w - 12) / data.length));
+      data.forEach((d, i) => {
+        const bh = Math.max(1, (d[1] / max) * (h - 34));
+        ctx.fillStyle = '#6ea8fe';
+        ctx.fillRect(6 + i * (bw + 2), h - bh - 8, bw, bh);
+      });
+    }
+    drawBars([]);
+
+    $('run').addEventListener('click', async () => {
+      $('run').disabled = true;
+      $('status').textContent = 'Running quick suite on a worker thread…';
+      try {
+        await invoke('run_suite');
+        const timer = setInterval(async () => {
+          const st = await invoke('suite_status');
+          if (st.done) {
+            clearInterval(timer);
+            $('run').disabled = false;
+            renderResults(st.results);
+          }
+        }, 500);
+      } catch (e) {
+        $('run').disabled = false;
+        $('status').textContent = 'run failed: ' + e.message;
+      }
+    });
+
+    $('export').addEventListener('click', async () => {
+      try {
+        const r = await invoke('export_results');
+        $('export-path').textContent = r.exported ? ('exported to ' + r.dir) : ('not exported: ' + (r.reason || ''));
+      } catch (e) {
+        $('export-path').textContent = 'export failed: ' + e.message;
+      }
+    });
+  </script>
+</body>
+</html>

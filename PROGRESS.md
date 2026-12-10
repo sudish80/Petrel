@@ -110,3 +110,16 @@ Each cycle records what changed, which files were touched, and the result.
   under Xvfb (window-tree assertion + screenshot artifact upload).
   `BLOCKED.md` updated: local screenshots remain occluded by Mutter, and
   the CI job has not run yet (no remote configured).
+- **Step 13 (test architecture)**: Built `petrel-test-suite` + `petrel-bench`
+  CLI implementing all 20 specified areas as 18 runner categories with real
+  workloads (IPC/events/memory/CPU/filesystem/SQLite/network/plugins/
+  security/startup/stability/build/frontend-headless probes, honest
+  Skipped/Unsupported reporting), stats (min/max/mean/median/stddev/
+  P50/P95/P99), per-category timeout + panic isolation, baseline-vs-custom
+  comparison (--compare), and JSON/CSV/HTML/history exports. Every category
+  was executed live during development (real bugs found & fixed: HTTP
+  status windows() length, frontend temp dir, dependency-tree parsing,
+  SHA-256 streaming buffer). Added `examples/bench-dashboard` Petrel app
+  (live CPU/RAM polling, async suite runs, FPS meter, charts, export).
+  Local disk filled to 100% during the session (672 MiB free at commit
+  time) — freed space by removing stale build artifacts.

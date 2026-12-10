@@ -33,6 +33,7 @@ Petrel does **not** bundle Chromium. Native WebViews are used everywhere.
 | `petrel-bundler` | Portable bundles and Debian packages (via system `dpkg-deb`); other installer formats are reported unsupported (Phase 6) |
 | `petrel-cli` | The `petrel` developer CLI |
 | `petrel-sdk` | Public Rust SDK re-exports |
+| `petrel-test-suite` | Benchmark/testing suite (`petrel-bench` CLI + dashboard example): 18 categories of real-workload measurements with JSON/CSV/HTML reports and a baseline-vs-custom comparison engine |
 
 ## Plugins (`plugins/`)
 

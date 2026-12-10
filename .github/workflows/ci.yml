@@ -35,9 +35,9 @@ jobs:
         with:
           targets: x86_64-pc-windows-msvc,x86_64-apple-darwin
       - name: Cross-check Windows target
-        run: cargo check --workspace --exclude petrel-rendering --exclude petrel-runtime --exclude petrel-window-manager --exclude petrel-sdk --exclude petrel-benchmarks --exclude petrel-hello --target x86_64-pc-windows-msvc
+        run: cargo check --workspace --exclude petrel-rendering --exclude petrel-runtime --exclude petrel-window-manager --exclude petrel-sdk --exclude petrel-benchmarks --exclude petrel-hello --exclude petrel-test-suite --exclude petrel-bench-dashboard --target x86_64-pc-windows-msvc
       - name: Cross-check macOS target
-        run: cargo check --workspace --exclude petrel-rendering --exclude petrel-runtime --exclude petrel-window-manager --exclude petrel-sdk --exclude petrel-benchmarks --exclude petrel-hello --target x86_64-apple-darwin
+        run: cargo check --workspace --exclude petrel-rendering --exclude petrel-runtime --exclude petrel-window-manager --exclude petrel-sdk --exclude petrel-benchmarks --exclude petrel-hello --exclude petrel-test-suite --exclude petrel-bench-dashboard --target x86_64-apple-darwin
 
   typescript:
     runs-on: ubuntu-latest
