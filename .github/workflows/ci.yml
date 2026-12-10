@@ -24,6 +24,21 @@ jobs:
       - name: Build
         run: cargo build --workspace
 
+  cross-check:
+    # Pure-Rust crates compile-checked for Windows/macOS targets from Linux.
+    # The WebView/windowing crates (rendering, runtime, window-manager, sdk,
+    # benchmarks, hello) need native SDKs and are excluded here.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc,x86_64-apple-darwin
+      - name: Cross-check Windows target
+        run: cargo check --workspace --exclude petrel-rendering --exclude petrel-runtime --exclude petrel-window-manager --exclude petrel-sdk --exclude petrel-benchmarks --exclude petrel-hello --target x86_64-pc-windows-msvc
+      - name: Cross-check macOS target
+        run: cargo check --workspace --exclude petrel-rendering --exclude petrel-runtime --exclude petrel-window-manager --exclude petrel-sdk --exclude petrel-benchmarks --exclude petrel-hello --target x86_64-apple-darwin
+
   typescript:
     runs-on: ubuntu-latest
     steps:

@@ -76,3 +76,9 @@ Each cycle records what changed, which files were touched, and the result.
   recorded the dated baseline (with caveats) in
   `documentation/benchmarking.md`; documentation round (README status,
   architecture plugins table, security model).
+- **Step 8 (cross-platform)**: Hardware detection reads real RAM on Linux,
+  macOS, and Windows (pure parsers fixture-tested for all three OSes, exact
+  profile-boundary tests); `resource-manager` memory probes for macOS/Windows
+  replace the `(0, 0)` stub. All pure-Rust crates cross-check clean (zero
+  warnings) for Windows and macOS targets locally; added the CI
+  `cross-check` job.

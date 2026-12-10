@@ -89,7 +89,11 @@ pub struct DetectedHardware {
 }
 
 impl DetectedHardware {
-    /// Detect hardware using only standard library facilities.
+    /// Detect hardware using only standard-library facilities plus, on
+    /// macOS/Windows (where the std library exposes no memory figures),
+    /// read-only system probe commands (`sysctl`/`vm_stat`, PowerShell
+    /// CIM). Parsers are platform-independent and unit-tested with
+    /// fixture output from each OS.
     pub fn detect() -> Self {
         let mut hw = DetectedHardware {
             logical_cpus: std::thread::available_parallelism()
@@ -97,9 +101,9 @@ impl DetectedHardware {
                 .unwrap_or(1),
             ..Default::default()
         };
-        if let Ok(mem) = read_meminfo() {
-            hw.total_ram_bytes = mem.0;
-            hw.available_ram_bytes = mem.1;
+        if let Some((total, available)) = platform_memory() {
+            hw.total_ram_bytes = total;
+            hw.available_ram_bytes = available;
         }
         hw
     }
@@ -115,8 +119,68 @@ impl DetectedHardware {
     }
 }
 
-fn read_meminfo() -> std::io::Result<(u64, u64)> {
-    let body = std::fs::read_to_string("/proc/meminfo")?;
+/// Run a read-only probe command and return its stdout on success.
+fn run_probe(program: &str, args: &[&str]) -> Option<String> {
+    let output = std::process::Command::new(program)
+        .args(args)
+        .output()
+        .ok()?;
+    if output.status.success() {
+        Some(String::from_utf8_lossy(&output.stdout).into_owned())
+    } else {
+        None
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn platform_memory() -> Option<(u64, u64)> {
+    let body = std::fs::read_to_string("/proc/meminfo").ok()?;
+    Some(parse_meminfo(&body))
+}
+
+#[cfg(target_os = "macos")]
+fn platform_memory() -> Option<(u64, u64)> {
+    let total = parse_bytes_value(&run_probe("sysctl", &["-n", "hw.memsize"])?)?;
+    let page_size = run_probe("sysctl", &["-n", "hw.pagesize"])
+        .and_then(|out| parse_bytes_value(&out))
+        .unwrap_or(4096);
+    let available = run_probe("vm_stat", &[])
+        .map(|out| parse_vm_stat_available(&out, page_size))
+        .unwrap_or(0);
+    Some((total, available))
+}
+
+#[cfg(windows)]
+fn platform_memory() -> Option<(u64, u64)> {
+    let total = parse_bytes_value(&run_probe(
+        "powershell",
+        &[
+            "-NoProfile",
+            "-Command",
+            "(Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory",
+        ],
+    )?)?;
+    let available_kb = run_probe(
+        "powershell",
+        &[
+            "-NoProfile",
+            "-Command",
+            "(Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory",
+        ],
+    )
+    .and_then(|out| parse_bytes_value(&out))
+    .unwrap_or(0);
+    Some((total, available_kb * 1024))
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+fn platform_memory() -> Option<(u64, u64)> {
+    None
+}
+
+/// Parse Linux `/proc/meminfo` into `(total, available)` bytes.
+#[allow(dead_code)] // Linux + tests on every platform
+fn parse_meminfo(body: &str) -> (u64, u64) {
     let mut total = 0u64;
     let mut available = 0u64;
     for line in body.lines() {
@@ -126,9 +190,10 @@ fn read_meminfo() -> std::io::Result<(u64, u64)> {
             available = parse_kb(rest);
         }
     }
-    Ok((total, available))
+    (total, available)
 }
 
+#[allow(dead_code)] // Linux + tests on every platform
 fn parse_kb(value: &str) -> u64 {
     value
         .split_whitespace()
@@ -136,6 +201,32 @@ fn parse_kb(value: &str) -> u64 {
         .and_then(|n| n.parse::<u64>().ok())
         .map(|kb| kb * 1024)
         .unwrap_or(0)
+}
+
+/// Parse a bare integer (bytes) from probe output, tolerating surrounding
+/// whitespace and a trailing newline.
+fn parse_bytes_value(text: &str) -> Option<u64> {
+    text.trim().parse::<u64>().ok()
+}
+
+/// Estimate available memory from macOS `vm_stat` output: free + inactive
+/// + speculative pages, times the page size.
+#[allow(dead_code)] // macOS + tests on every platform
+fn parse_vm_stat_available(body: &str, page_size: u64) -> u64 {
+    let mut pages: u64 = 0;
+    for line in body.lines() {
+        let line = line.trim();
+        if line.starts_with("Pages free:")
+            || line.starts_with("Pages inactive:")
+            || line.starts_with("Pages speculative:")
+        {
+            if let Some(rest) = line.split(':').nth(1) {
+                let count: u64 = rest.trim().trim_end_matches('.').parse().unwrap_or(0);
+                pages += count;
+            }
+        }
+    }
+    pages * page_size
 }
 
 #[cfg(test)]
@@ -149,6 +240,49 @@ mod tests {
         assert!(ultra.event_batching);
         assert_eq!(ultra.max_worker_threads, 1);
         assert!(ultra.animation_scale < 0.5);
+    }
+
+    #[test]
+    fn parses_linux_meminfo_fixture() {
+        let body = "MemTotal:        16384000 kB\nMemFree:          123456 kB\nMemAvailable:   8192000 kB\n";
+        let (total, available) = parse_meminfo(body);
+        assert_eq!(total, 16_384_000 * 1024);
+        assert_eq!(available, 8_192_000 * 1024);
+        assert_eq!(parse_meminfo(""), (0, 0));
+    }
+
+    #[test]
+    fn parses_macos_probe_fixtures() {
+        assert_eq!(parse_bytes_value("17179869184\n"), Some(17_179_869_184));
+        assert_eq!(parse_bytes_value(" 4096 "), Some(4096));
+        assert_eq!(parse_bytes_value("nope"), None);
+
+        let vm_stat = "Mach Virtual Memory Statistics: (page size of 4096 bytes)\n\
+                       Pages free:                              10000.\n\
+                       Pages active:                           200000.\n\
+                       Pages inactive:                          5000.\n\
+                       Pages speculative:                        500.\n\
+                       Pages wired down:                        42000.\n";
+        // (10000 + 5000 + 500) pages * 4096 bytes; active/wired excluded.
+        assert_eq!(parse_vm_stat_available(vm_stat, 4096), 15_500 * 4096);
+        assert_eq!(parse_vm_stat_available("", 4096), 0);
+    }
+
+    #[test]
+    fn profile_boundaries_at_4_and_8_gib() {
+        let gib = 1024 * 1024 * 1024;
+        let at = |bytes: u64| {
+            DetectedHardware {
+                total_ram_bytes: bytes,
+                ..Default::default()
+            }
+            .default_profile()
+        };
+        assert_eq!(at(4 * gib - 1), HardwareProfile::Ultralite);
+        assert_eq!(at(4 * gib), HardwareProfile::Balanced);
+        assert_eq!(at(8 * gib - 1), HardwareProfile::Balanced);
+        assert_eq!(at(8 * gib), HardwareProfile::Performance);
+        assert_eq!(at(0), HardwareProfile::Balanced);
     }
 
     #[test]

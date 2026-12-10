@@ -56,10 +56,15 @@ Priorities are reviewed at the start of every autonomous loop cycle.
    `WebViewHandle` method checks its creating thread and returns
    `RenderError::WrongThread`. Safety invariants documented at each wrapper.
 9. Improve cross-platform hardware detection and native integrations.
-   ⏳ Partially done 2026-12-10: native integrations improved via the
-   clipboard/dialog/notification system backends (macOS/Windows code paths
-   written but only Linux exercised). Hardware detection is still the basic
-   `std` probe and remains an open item.
+   ✅ Done 2026-12-10: hardware detection now reads real memory figures on
+   Linux (`/proc/meminfo`), macOS (`sysctl`/`vm_stat`), and Windows
+   (PowerShell CIM), with fixture-tested parsers for all three and exact
+   4/8 GiB profile-boundary tests; `resource-manager` memory usage gained
+   macOS (`ps`) and Windows (`Get-Process`) probes instead of `(0, 0)`.
+   All pure-Rust crates compile-check for `x86_64-pc-windows-msvc` and
+   `x86_64-apple-darwin` (locally verified, zero warnings; CI
+   `cross-check` job added). macOS/Windows *execution* remains untested —
+   only compilation and parser logic are verified.
 10. Documentation update after every 5 cycles: README, architecture, migration.
     ✅ Done 2026-12-10: README status, architecture (plugins table, bundler/
     updater rows), security model, and a dated benchmark baseline updated;

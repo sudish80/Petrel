@@ -191,27 +191,78 @@ impl ResourceManager {
     }
 }
 
-/// Resident and virtual memory of the current process.
+/// Resident and virtual memory of the current process, in bytes.
+///
+/// Linux reads `/proc/self/status`; macOS probes `ps`; Windows probes
+/// `Get-Process` via PowerShell. Parsers are pure and tested with
+/// fixture output on every platform.
 pub fn memory_usage() -> std::io::Result<(u64, u64)> {
     #[cfg(target_os = "linux")]
     {
         let body = std::fs::read_to_string("/proc/self/status")?;
-        let mut rss = 0u64;
-        let mut virt = 0u64;
-        for line in body.lines() {
-            if let Some(rest) = line.strip_prefix("VmRSS:") {
-                rss = parse_kb(rest);
-            } else if let Some(rest) = line.strip_prefix("VmSize:") {
-                virt = parse_kb(rest);
-            }
-        }
-        Ok((rss, virt))
+        Ok(parse_status_memory(&body))
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "macos")]
     {
-        let _ = ();
+        let pid = std::process::id().to_string();
+        let out = run_probe("ps", &["-o", "rss=,vsz=", "-p", &pid])?;
+        Ok(parse_ps_memory(&out))
+    }
+    #[cfg(windows)]
+    {
+        let script = format!(
+            "$p = Get-Process -Id {}; $p.WorkingSet64; $p.PrivateMemorySize64",
+            std::process::id()
+        );
+        let out = run_probe("powershell", &["-NoProfile", "-Command", &script])?;
+        Ok(parse_byte_lines_memory(&out))
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+    {
         Ok((0, 0))
     }
+}
+
+/// Run a probe command and return stdout (empty string on any failure).
+#[cfg(any(target_os = "macos", windows))]
+fn run_probe(program: &str, args: &[&str]) -> std::io::Result<String> {
+    let output = std::process::Command::new(program).args(args).output()?;
+    if output.status.success() {
+        Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+    } else {
+        Ok(String::new())
+    }
+}
+
+/// Parse Linux `/proc/self/status` `VmRSS:`/`VmSize:` (kB) into bytes.
+#[allow(dead_code)] // Linux + tests on every platform
+fn parse_status_memory(body: &str) -> (u64, u64) {
+    let mut rss = 0u64;
+    let mut virt = 0u64;
+    for line in body.lines() {
+        if let Some(rest) = line.strip_prefix("VmRSS:") {
+            rss = parse_kb(rest);
+        } else if let Some(rest) = line.strip_prefix("VmSize:") {
+            virt = parse_kb(rest);
+        }
+    }
+    (rss, virt)
+}
+
+/// Parse macOS `ps -o rss=,vsz=` output (kB columns) into bytes.
+#[allow(dead_code)] // macOS + tests on every platform
+fn parse_ps_memory(out: &str) -> (u64, u64) {
+    let mut numbers = out.split_whitespace().filter_map(|n| n.parse::<u64>().ok());
+    let rss = numbers.next().unwrap_or(0) * 1024;
+    let virt = numbers.next().unwrap_or(0) * 1024;
+    (rss, virt)
+}
+
+/// Parse two bare byte counts (Windows `WorkingSet64`/`PrivateMemorySize64`).
+#[allow(dead_code)] // Windows + tests on every platform
+fn parse_byte_lines_memory(out: &str) -> (u64, u64) {
+    let mut numbers = out.split_whitespace().filter_map(|n| n.parse::<u64>().ok());
+    (numbers.next().unwrap_or(0), numbers.next().unwrap_or(0))
 }
 
 /// Resident set size of the current process in bytes.
@@ -219,6 +270,7 @@ pub fn rss_bytes() -> std::io::Result<u64> {
     Ok(memory_usage()?.0)
 }
 
+#[allow(dead_code)] // Linux + tests on every platform
 fn parse_kb(value: &str) -> u64 {
     value
         .split_whitespace()
@@ -239,6 +291,27 @@ mod tests {
         assert_eq!(rm.stats().tracked_allocations_bytes, 1024);
         rm.release_allocation("page-cache");
         assert_eq!(rm.stats().tracked_allocations_bytes, 0);
+    }
+
+    #[test]
+    fn parses_memory_probe_fixtures_from_all_platforms() {
+        // Linux /proc/self/status (kB)
+        let status = "Name:\tapp\nVmRSS:\t   20480 kB\nVmSize:\t 102400 kB\n";
+        assert_eq!(parse_status_memory(status), (20480 * 1024, 102400 * 1024));
+
+        // macOS ps -o rss=,vsz= (kB columns)
+        assert_eq!(
+            parse_ps_memory("  20480 102400\n"),
+            (20480 * 1024, 102400 * 1024)
+        );
+        assert_eq!(parse_ps_memory(""), (0, 0));
+
+        // Windows WorkingSet64 / PrivateMemorySize64 (bytes, one per line)
+        assert_eq!(
+            parse_byte_lines_memory("20971520\n104857600\n"),
+            (20_971_520, 104_857_600)
+        );
+        assert_eq!(parse_byte_lines_memory(""), (0, 0));
     }
 
     #[test]

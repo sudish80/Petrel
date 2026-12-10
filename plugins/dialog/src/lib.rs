@@ -112,6 +112,8 @@ pub struct SystemDialog;
 
 struct ToolOutput {
     success: bool,
+    // Read only by the Linux backend (zenity/kdialog exit codes).
+    #[allow(dead_code)]
     code: Option<i32>,
     // Read only by the macOS/Windows backends (their tools report the
     // user's choice on stdout).
