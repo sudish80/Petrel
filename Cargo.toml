@@ -15,6 +15,7 @@ members = [
   "crates/updater",
   "crates/cli",
   "crates/bundler",
+  "crates/test-suite",
   "crates/sdk",
   "plugins/filesystem",
   "plugins/notification",
@@ -25,6 +26,7 @@ members = [
   "benchmarks",
   "examples/hello",
   "examples/opencode-ui",
+  "examples/bench-dashboard",
 ]
 resolver = "2"
 
@@ -62,4 +64,12 @@ petrel-security = { path = "crates/security" }
 petrel-bundler = { path = "crates/bundler" }
 petrel-updater = { path = "crates/updater" }
 petrel-process-manager = { path = "crates/process-manager" }
+petrel-native-integration = { path = "crates/native-integration" }
+petrel-database = { path = "crates/database" }
 petrel-plugin-filesystem = { path = "plugins/filesystem" }
+petrel-plugin-clipboard = { path = "plugins/clipboard" }
+petrel-plugin-dialog = { path = "plugins/dialog" }
+petrel-plugin-notification = { path = "plugins/notification" }
+petrel-plugin-process = { path = "plugins/process" }
+petrel-plugin-shortcut = { path = "plugins/shortcut" }
+petrel-test-suite = { path = "crates/test-suite" }

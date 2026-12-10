@@ -1,0 +1,35 @@
+[package]
+name = "petrel-test-suite"
+description = "Petrel benchmark and testing suite: real workloads, reproducible reports"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "petrel-bench"
+path = "src/main.rs"
+
+[dependencies]
+clap = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+petrel-runtime = { workspace = true }
+petrel-runtime-core = { workspace = true }
+petrel-ipc = { workspace = true }
+petrel-security = { workspace = true }
+petrel-resource-manager = { workspace = true }
+petrel-window-manager = { workspace = true }
+petrel-plugin-system = { workspace = true }
+petrel-process-manager = { workspace = true }
+petrel-native-integration = { workspace = true }
+petrel-database = { workspace = true }
+petrel-bundler = { workspace = true }
+petrel-updater = { workspace = true }
+petrel-plugin-filesystem = { workspace = true }
+petrel-plugin-clipboard = { workspace = true }
+petrel-plugin-dialog = { workspace = true }
+petrel-plugin-notification = { workspace = true }
+petrel-plugin-process = { workspace = true }
+petrel-plugin-shortcut = { workspace = true }
+rusqlite = { version = "0.32", features = ["bundled"] }
