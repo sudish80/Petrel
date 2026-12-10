@@ -8,8 +8,9 @@ Priorities are reviewed at the start of every autonomous loop cycle.
    response routing, targeted event routing, graceful `app:exit`, last-window
    close behavior, and window options must work together and compile.
    ✅ Compile + unit/integration verified 2026-12-10 (incl. `Ok`/`Err` wire
-   format fix). ⏳ Real-window GUI verification still pending — see
-   `BLOCKED.md`.
+   format fix). GUI smoke-run verified (window viewable, correct geometry,
+   clean stderr); screenshot verification still blocked by window-manager
+   occlusion — see `BLOCKED.md`.
 2. **Validate the in-flight config/CLI/template changes** — `petrel.toml`
    parsing, generated project dependencies, local framework paths, and
    `petrel profile` must produce a compilable generated project.
@@ -25,9 +26,11 @@ Priorities are reviewed at the start of every autonomous loop cycle.
 4. **Keep JS/TS API surface aligned with the Rust command surface** — only
    implemented commands should be declared; filesystem wrappers must match the
    plugin payloads.
-   ⏳ Command lists statically aligned (clipboard/dialog wrappers added with
-   the real plugins, 2026-12-10; stale `app:exit` TODOs removed); `tsc`
-   verification pending (see `BLOCKED.md`).
+   ✅ Done 2026-12-10: command lists aligned (clipboard/dialog wrappers
+   added with the real plugins; stale `app:exit` TODOs removed) and both JS
+   packages type-check with 0 diagnostics (TypeScript 6.0.3; tsconfigs
+   modernized from `moduleResolution: node` to `bundler`). A `typescript`
+   job was added to CI (not yet run on a remote).
 5. **Run the full workspace regression suite and fix any fallout** from the
    parallel repair work.
    ✅ Done 2026-12-10: 40/40 tests pass, clippy `-D warnings` clean,

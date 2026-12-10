@@ -40,3 +40,13 @@ Each cycle records what changed, which files were touched, and the result.
   (`clipboard.readText/writeText`, `dialog.message/confirm`) and removed
   stale `app:exit` TODO comments. Still scaffolds: notification, shortcut,
   process plugins.
+- **Step 4**: GUI + TypeScript verification. TypeScript: both packages
+  compile with 0 diagnostics via the TypeScript 6.0.3 compiler API (VS Code
+  bundle ships `typescript.js` but no `tsc.js` CLI shim); tsconfigs moved
+  from `moduleResolution: node` (deprecated in TS 6) to `bundler`; added a
+  `typescript` CI job. GUI: a display is present and `examples/hello`
+  launches verified (window `IsViewable`, 720×480, clean stderr, runs to
+  timeout), plus a system-clipboard smoke run that correctly reports the
+  missing clipboard tool. Screenshots remain blocked — Mutter ignores
+  external raise/move/activate/hide attempts while the focused fullscreen
+  terminal covers the app window (see `BLOCKED.md`, narrowed).

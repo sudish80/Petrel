@@ -24,6 +24,20 @@ jobs:
       - name: Build
         run: cargo build --workspace
 
+  typescript:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install TypeScript
+        run: npm install --prefix packages/javascript-api
+      - name: Type-check @petrel/js (emit)
+        run: packages/javascript-api/node_modules/.bin/tsc -p packages/javascript-api/tsconfig.json
+      - name: Type-check @petrel/ts declarations
+        run: packages/javascript-api/node_modules/.bin/tsc -p packages/typescript-api/tsconfig.json
+
   benchmark:
     runs-on: ubuntu-latest
     if: github.event_name == 'push'
