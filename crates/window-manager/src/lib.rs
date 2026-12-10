@@ -277,10 +277,16 @@ impl WindowManager {
     }
 
     /// Persist all captured window states to disk.
+    ///
+    /// Writes go to a temporary sibling file which is then renamed over
+    /// the state file, so concurrent readers (and a crash mid-write)
+    /// never observe an empty or partially written state file.
     pub fn persist(&self) -> Result<()> {
         std::fs::create_dir_all(&self.data_dir)?;
         let raw = serde_json::to_string_pretty(&self.states)?;
-        std::fs::write(&self.state_file, raw)?;
+        let tmp_file = self.data_dir.join("window-state.json.tmp");
+        std::fs::write(&tmp_file, raw)?;
+        std::fs::rename(&tmp_file, &self.state_file)?;
         Ok(())
     }
 
@@ -310,13 +316,19 @@ impl WindowHandle {
 mod tests {
     use super::*;
 
-    fn test_data_dir() -> PathBuf {
-        std::env::temp_dir().join(format!("petrel-window-manager-test-{}", std::process::id()))
+    /// Each test gets its own directory: tests run in parallel threads,
+    /// and `remove()` persists state, so sharing one state file races
+    /// concurrent writers/readers.
+    fn test_data_dir(tag: &str) -> PathBuf {
+        std::env::temp_dir().join(format!(
+            "petrel-window-manager-test-{}-{tag}",
+            std::process::id()
+        ))
     }
 
     #[test]
     fn close_missing_window_reports_not_found() {
-        let mut wm = WindowManager::new(test_data_dir());
+        let mut wm = WindowManager::new(test_data_dir("close-missing"));
         assert!(matches!(
             wm.close("nope"),
             Err(WindowError::NotFound(label)) if label == "nope"
@@ -325,13 +337,14 @@ mod tests {
 
     #[test]
     fn remove_missing_window_returns_none() {
-        let mut wm = WindowManager::new(test_data_dir());
+        let mut wm = WindowManager::new(test_data_dir("remove-missing"));
         assert!(wm.remove("nope").is_none());
     }
 
     #[test]
     fn persist_with_no_windows_writes_empty_state() {
-        let dir = test_data_dir();
+        let dir = test_data_dir("persist-empty");
+        let _ = std::fs::remove_dir_all(&dir);
         let wm = WindowManager::new(dir.clone());
         wm.persist().expect("persist should succeed");
         let raw = std::fs::read_to_string(dir.join("window-state.json"))
