@@ -44,7 +44,23 @@ Priorities are reviewed at the start of every autonomous loop cycle.
    `crates/cli/tests/cli.rs` (slowest test in the suite, ~2 min).
 7. Add missing tests for core commands (`app:exit`, event targeting, malformed
    IPC request handling).
+   ✅ Done 2026-12-10: `app:exit` code recording through the bus, missing-window
+   `window:close` error response, broadcast/targeted emit envelopes, and
+   owner-thread checks (malformed-inbound and target-matching tests already
+   existed).
 8. Review unsafe `Send`/`Sync` wrappers and tighten main-thread assumptions if
    possible.
+   ✅ Reviewed 2026-12-10: the three wrappers remain (sharing handles is
+   required by the bus design) but are now guarded — the runtime records its
+   building thread and refuses `create_window`/`run` off-thread, and every
+   `WebViewHandle` method checks its creating thread and returns
+   `RenderError::WrongThread`. Safety invariants documented at each wrapper.
 9. Improve cross-platform hardware detection and native integrations.
+   ⏳ Partially done 2026-12-10: native integrations improved via the
+   clipboard/dialog/notification system backends (macOS/Windows code paths
+   written but only Linux exercised). Hardware detection is still the basic
+   `std` probe and remains an open item.
 10. Documentation update after every 5 cycles: README, architecture, migration.
+    ✅ Done 2026-12-10: README status, architecture (plugins table, bundler/
+    updater rows), security model, and a dated benchmark baseline updated;
+    migration guide reviewed (no changes needed).

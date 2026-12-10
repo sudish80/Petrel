@@ -184,6 +184,7 @@ impl Builder {
             lifecycle: Mutex::new(LifecycleState::Starting),
             local_commands,
             pending_exit,
+            owner_thread: std::thread::current().id(),
         })
     }
 }
@@ -287,6 +288,23 @@ fn core_commands(
     Ok(())
 }
 
+/// Verify `current` is the thread that built/owns a runtime or window.
+/// `tao`/`wry` objects are main-thread affine; the `unsafe Send/Sync`
+/// wrappers around them are only sound while this discipline holds, so
+/// entry points check it and fail with a typed error instead of UB.
+fn check_owner_thread(
+    owner: std::thread::ThreadId,
+    current: std::thread::ThreadId,
+) -> Result<(), Error> {
+    if current == owner {
+        Ok(())
+    } else {
+        Err(Error::Window(
+            "runtime used from a non-owner thread (tao windows and wry WebViews are main-thread affine)".into(),
+        ))
+    }
+}
+
 /// Extract the requested exit code from an `app:exit` payload.
 ///
 /// Absent or non-numeric `code` values default to `0`.
@@ -308,6 +326,13 @@ enum WindowOp {
 
 /// Window state is only accessed from the application main loop; tao
 /// windows hold platform pointers that are otherwise not thread-safe.
+///
+/// SAFETY: the runtime records its building thread and refuses
+/// `create_window`/`run` from any other thread (`check_owner_thread`),
+/// and window creation plus the event loop — the paths that touch
+/// `tao::Window` objects — only happen there. IPC handlers that operate
+/// on windows run inside wry's IPC callback on the platform main
+/// thread, the same thread that created the windows.
 struct MainThreadWindowManager(parking_lot::Mutex<WindowManager>);
 
 unsafe impl Send for MainThreadWindowManager {}
@@ -361,6 +386,9 @@ pub struct Runtime {
     lifecycle: Mutex<LifecycleState>,
     local_commands: Arc<Mutex<HashSet<String>>>,
     pending_exit: Arc<Mutex<Option<i32>>>,
+    /// Thread that built this runtime. `tao` windows must be created and
+    /// the event loop run on this (main) thread; see `check_owner_thread`.
+    owner_thread: std::thread::ThreadId,
 }
 
 impl Runtime {
@@ -405,6 +433,7 @@ impl Runtime {
         options: WindowOptions,
         html: String,
     ) -> Result<(), Error> {
+        check_owner_thread(self.owner_thread, std::thread::current().id())?;
         let content = petrel_rendering::WebViewContent {
             html: Some(html),
             url: None,
@@ -461,6 +490,10 @@ impl Runtime {
 
     /// Run the application main loop.
     pub fn run(self, event_loop: EventLoop<()>) -> ! {
+        // The event loop owns the main thread; running it anywhere else
+        // would touch tao windows off-thread. Fail loudly at startup.
+        check_owner_thread(self.owner_thread, std::thread::current().id())
+            .expect("Petrel runtime must run on the thread that built it");
         *self.lifecycle.lock() = LifecycleState::Running;
         let runtime = Arc::new(self);
         // Exit code requested via `app:exit` (or `None` when the loop
@@ -575,6 +608,11 @@ struct WebViewRouter {
 /// Event subscriptions deliver on the emitter thread; Petrel only emits
 /// from the application main loop, so the WebView handle is only ever
 /// used there. wry/WebKitGTK objects are main-thread affine.
+///
+/// SAFETY: `WebViewHandle` methods verify the creating thread and
+/// return `WrongThread` off-thread (the router ignores evaluation
+/// errors), so even a stray off-thread `emit` drops the event instead
+/// of invoking WebKitGTK unsafely.
 struct UnsafeSendWebView(petrel_rendering::WebViewHandle);
 
 unsafe impl Send for UnsafeSendWebView {}
@@ -709,5 +747,105 @@ mod tests {
             extract_exit_code(&json!({ "code": 99999999999999_i64 })),
             i32::MAX
         );
+    }
+
+    fn test_runtime(tag: &str) -> (Runtime, std::path::PathBuf) {
+        let dir =
+            std::env::temp_dir().join(format!("petrel-runtime-test-{}-{tag}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let runtime = Builder::new()
+            .manifest(AppManifest {
+                name: "test-app".into(),
+                version: "0.1.0".into(),
+                identifier: "app.petrel.test".into(),
+                ..Default::default()
+            })
+            .data_dir(dir.clone())
+            .profile(HardwareProfile::Balanced)
+            .build()
+            .expect("build test runtime");
+        (runtime, dir)
+    }
+
+    #[test]
+    fn owner_thread_check_rejects_other_threads() {
+        let current = std::thread::current().id();
+        assert!(check_owner_thread(current, current).is_ok());
+        let other = std::thread::spawn(|| std::thread::current().id())
+            .join()
+            .unwrap();
+        assert_ne!(other, current);
+        match check_owner_thread(other, current) {
+            Err(Error::Window(msg)) => assert!(msg.contains("non-owner thread"), "{msg}"),
+            other => panic!("expected window error, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn app_exit_records_requested_code() {
+        let (runtime, dir) = test_runtime("exit");
+        let response = runtime.bus.handle(IpcRequest {
+            id: 1,
+            command: "app:exit".into(),
+            payload: json!({ "code": 3 }),
+        });
+        assert!(
+            matches!(response, IpcResponse::Ok { id: 1, .. }),
+            "{response:?}"
+        );
+        assert_eq!(*runtime.pending_exit.lock(), Some(3));
+
+        let response = runtime.bus.handle(IpcRequest {
+            id: 2,
+            command: "app:exit".into(),
+            payload: json!({}),
+        });
+        assert!(
+            matches!(response, IpcResponse::Ok { id: 2, .. }),
+            "{response:?}"
+        );
+        assert_eq!(*runtime.pending_exit.lock(), Some(0));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn window_close_for_missing_window_is_an_error_response() {
+        let (runtime, dir) = test_runtime("close-missing");
+        let response = runtime.bus.handle(IpcRequest {
+            id: 1,
+            command: "window:close".into(),
+            payload: json!({ "label": "nope" }),
+        });
+        match response {
+            IpcResponse::Err { id: 1, error } => {
+                assert!(error.contains("nope"), "{error}");
+            }
+            other => panic!("expected Err for missing window, got {other:?}"),
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn emit_and_emit_to_produce_broadcast_and_targeted_envelopes() {
+        let (runtime, dir) = test_runtime("emit");
+        let seen = Arc::new(parking_lot::Mutex::new(Vec::new()));
+        let seen2 = seen.clone();
+        runtime
+            .bus
+            .subscribe(Arc::new(move |event: &EventEnvelope| {
+                seen2.lock().push(event.clone());
+            }));
+        runtime.emit("hello", json!(1));
+        runtime.emit_to("main", "targeted", json!(2));
+        // Balanced profile enables event batching; flush before asserting.
+        runtime.bus.flush();
+        let seen = seen.lock();
+        assert_eq!(seen.len(), 2);
+        assert_eq!(seen[0].name, "hello");
+        assert_eq!(seen[0].target, None);
+        assert_eq!(seen[1].name, "targeted");
+        assert_eq!(seen[1].target.as_deref(), Some("main"));
+        drop(seen);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

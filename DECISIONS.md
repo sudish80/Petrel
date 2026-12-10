@@ -40,3 +40,9 @@ Decisions are recorded so autonomous work remains explainable.
 - **Process plugin is deny-by-default.** The runtime capability check is
   necessary but not sufficient; the plugin additionally requires the
   program to be on its configured `allowed_programs` allowlist.
+- **Main-thread discipline is enforced, not just documented.** The
+  `unsafe Send/Sync` wrappers around `tao`/`wry` handles stay (the IPC bus
+  must share them), but the runtime records its building thread and
+  rejects `create_window`/`run` from other threads, and `WebViewHandle`
+  methods return `RenderError::WrongThread` off-thread instead of
+  invoking platform code unsafely.

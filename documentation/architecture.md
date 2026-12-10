@@ -34,6 +34,20 @@ Petrel does **not** bundle Chromium. Native WebViews are used everywhere.
 | `petrel-cli` | The `petrel` developer CLI |
 | `petrel-sdk` | Public Rust SDK re-exports |
 
+## Plugins (`plugins/`)
+
+All six bundled plugins are implemented behind the same permission-gated
+command model, with injectable backends for testing:
+
+| Plugin | Commands | Backend notes |
+| --- | --- | --- |
+| `filesystem` | `fs:*` | Base-directory confinement (symlink/`..` escapes rejected) |
+| `clipboard` | `clipboard:read_text`, `clipboard:write_text` | Platform tools (`wl-copy`/`xclip`/`xsel`, `pbcopy`, `clip`) |
+| `dialog` | `dialog:message`, `dialog:confirm` | `zenity`/`kdialog`, `osascript`, PowerShell MessageBox |
+| `process` | `process:run`, `process:spawn`, `process:kill` | `petrel-process-manager` with a deny-by-default allowlist |
+| `notification` | `notification:send` | `notify-send`, `osascript`, PowerShell toast |
+| `shortcut` | `shortcut:register`, `shortcut:unregister`, `shortcut:list` | Local accelerator registry only — *not* OS-global hotkeys |
+
 ## Startup path
 
 1. `Builder::build` detects hardware unless a profile was set explicitly.

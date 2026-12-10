@@ -67,3 +67,12 @@ Each cycle records what changed, which files were touched, and the result.
   registry — validated/normalized bindings, explicitly *not* OS-global
   hotkeys (see `DECISIONS.md`). JS/TS wrappers added; `tsc` re-verified
   clean (13 files).
+- **Step 7 (P2 hardening)**: Added core-command tests (`app:exit` recording,
+  missing-window close error, emit/emit_to envelopes, owner-thread check);
+  reviewed the three `unsafe Send/Sync` wrappers and added thread-affinity
+  enforcement (runtime owner-thread checks in `create_window`/`run`,
+  per-method checks in `WebViewHandle` returning `RenderError::WrongThread`)
+  with safety notes at each wrapper; ran the release benchmark suite and
+  recorded the dated baseline (with caveats) in
+  `documentation/benchmarking.md`; documentation round (README status,
+  architecture plugins table, security model).

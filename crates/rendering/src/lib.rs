@@ -20,6 +20,8 @@ pub enum RenderError {
     Navigate(String),
     #[error("WebView not available: {0}")]
     Missing(String),
+    #[error("WebView used from a non-owner thread (WebViews are main-thread affine)")]
+    WrongThread,
 }
 
 pub type Result<T> = std::result::Result<T, RenderError>;
@@ -177,17 +179,41 @@ impl WebViewBuilder {
             .build(window)
             .map_err(|e| RenderError::Build(e.to_string()))?;
         Ok(WebViewHandle {
-            inner: std::sync::Arc::new(PlatformWebView(webview)),
+            inner: std::sync::Arc::new(PlatformWebView {
+                webview,
+                owner: std::thread::current().id(),
+            }),
         })
     }
 }
 
 /// The platform WebView is main-thread affine (wry/WebKitGTK objects are
 /// not thread-safe); Petrel only touches it from the event loop.
-struct PlatformWebView(wry::WebView);
+///
+/// The `unsafe impl Send/Sync` below remains necessary to share the
+/// handle through the IPC bus, but it is no longer a correctness
+/// blank cheque: the creating thread is recorded and every
+/// [`WebViewHandle`] method checks it, returning
+/// [`RenderError::WrongThread`] instead of invoking platform code
+/// off-thread.
+struct PlatformWebView {
+    webview: wry::WebView,
+    owner: std::thread::ThreadId,
+}
 
+// SAFETY: every entry point into `webview` goes through `WebViewHandle`
+// methods that verify the calling thread is `owner` (see `check_thread`).
 unsafe impl Send for PlatformWebView {}
 unsafe impl Sync for PlatformWebView {}
+
+/// Whether `current` is the thread that created a platform object.
+fn check_owner_thread(owner: std::thread::ThreadId, current: std::thread::ThreadId) -> Result<()> {
+    if current == owner {
+        Ok(())
+    } else {
+        Err(RenderError::WrongThread)
+    }
+}
 
 /// A live WebView handle.
 ///
@@ -198,50 +224,60 @@ pub struct WebViewHandle {
 }
 
 impl WebViewHandle {
+    fn check_thread(&self) -> Result<()> {
+        check_owner_thread(self.inner.owner, std::thread::current().id())
+    }
+
     /// Execute JavaScript in the page.
     pub fn evaluate(&self, js: &str) -> Result<()> {
+        self.check_thread()?;
         self.inner
-            .0
+            .webview
             .evaluate_script(js)
             .map_err(|e| RenderError::Evaluate(e.to_string()))
     }
 
     /// Navigate to a URL.
     pub fn load_url(&self, url: &str) -> Result<()> {
+        self.check_thread()?;
         self.inner
-            .0
+            .webview
             .load_url(url)
             .map_err(|e| RenderError::Navigate(e.to_string()))
     }
 
     /// Reload the current page.
     pub fn reload(&self) -> Result<()> {
+        self.check_thread()?;
         self.inner
-            .0
+            .webview
             .reload()
             .map_err(|e| RenderError::Navigate(e.to_string()))
     }
 
     /// Current content bounds (logical position and size).
     pub fn bounds(&self) -> Result<wry::Rect> {
+        self.check_thread()?;
         self.inner
-            .0
+            .webview
             .bounds()
             .map_err(|e| RenderError::Build(e.to_string()))
     }
 
     /// Set content bounds.
     pub fn set_bounds(&self, bounds: wry::Rect) -> Result<()> {
+        self.check_thread()?;
         self.inner
-            .0
+            .webview
             .set_bounds(bounds)
             .map_err(|e| RenderError::Build(e.to_string()))
     }
 
     /// Zoom factor (1.0 = 100%).
     pub fn zoom(&self, scale: f64) -> Result<()> {
+        self.check_thread()?;
         self.inner
-            .0
+            .webview
             .zoom(scale)
             .map_err(|e| RenderError::Build(e.to_string()))
     }
@@ -253,4 +289,28 @@ pub struct RenderDiagnostics {
     pub last_page_load_ok: bool,
     pub page_loads: u64,
     pub evaluate_errors: u64,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn owner_thread_check_accepts_owner_and_rejects_others() {
+        let current = std::thread::current().id();
+        assert!(check_owner_thread(current, current).is_ok());
+
+        let (tx, rx) = std::sync::mpsc::channel();
+        let other = std::thread::spawn(move || {
+            let _ = tx.send(std::thread::current().id());
+        })
+        .join()
+        .map(|_| rx.recv().unwrap())
+        .unwrap();
+        assert_ne!(other, current);
+        assert!(matches!(
+            check_owner_thread(other, current),
+            Err(RenderError::WrongThread)
+        ));
+    }
 }
