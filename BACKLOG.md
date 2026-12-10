@@ -36,6 +36,8 @@ Priorities are reviewed at the start of every autonomous loop cycle.
 
 6. Add integration tests for generated projects (`cargo check` in a temporary
    `petrel create` project).
+   ✅ Done 2026-12-10: `generated_project_compiles_with_cargo_check` in
+   `crates/cli/tests/cli.rs` (slowest test in the suite, ~2 min).
 7. Add missing tests for core commands (`app:exit`, event targeting, malformed
    IPC request handling).
 8. Review unsafe `Send`/`Sync` wrappers and tighten main-thread assumptions if

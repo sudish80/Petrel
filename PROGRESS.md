@@ -23,3 +23,11 @@ Each cycle records what changed, which files were touched, and the result.
 - **NEXT (Cycle 2)**: Follow the P2/Phase roadmap in order — generated-project
   integration test, clipboard/dialog plugins, GUI + TypeScript verification,
   then Phase 5/6 (`optimize`, packaging, updater).
+
+## Cycle 2 — 2026-12-10
+
+- **Step 1**: Initial commit (`69307fa`) on `main`; P0/P1 verification recorded
+  in `BACKLOG.md`.
+- **Step 2**: Added `generated_project_compiles_with_cargo_check` integration
+  test — `petrel create` + `cargo check --offline` in a temp project with its
+  own target dir. Passes (~127 s; slowest test in the suite).

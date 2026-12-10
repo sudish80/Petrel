@@ -118,6 +118,43 @@ fn create_react_template_substitutes_deps() {
     std::fs::remove_dir_all(&root).unwrap();
 }
 
+/// A freshly generated project must actually compile, not just have the
+/// right placeholder substitutions. This is the slowest test in the suite
+/// (it type-checks the whole petrel runtime stack in the generated
+/// project's own target directory).
+#[test]
+fn generated_project_compiles_with_cargo_check() {
+    let root = temp_dir("generated-check");
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+
+    let out = run(&["create", "demo-check", "--template", "vanilla"], &root);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let project = root.join("demo-check");
+
+    let out = Command::new("cargo")
+        .args(["check", "--offline"])
+        .current_dir(&project)
+        // Own target dir: sharing the workspace target would contend for
+        // Cargo's build lock with the outer `cargo test` invocation.
+        .env("CARGO_TARGET_DIR", root.join("target"))
+        .env("CARGO_TERM_COLOR", "never")
+        .output()
+        .expect("run cargo check on generated project");
+    assert!(
+        out.status.success(),
+        "generated project failed `cargo check`:\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
 #[test]
 fn create_rejects_unknown_template() {
     let root = temp_dir("unknown");
