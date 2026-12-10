@@ -1622,6 +1622,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "petrel-opencode-ui"
+version = "0.1.0"
+dependencies = [
+ "petrel-resource-manager",
+ "petrel-runtime",
+ "petrel-runtime-core",
+ "petrel-window-manager",
+ "serde_json",
+ "tao",
+]
+
+[[package]]
 name = "petrel-plugin-clipboard"
 version = "0.1.0"
 dependencies = [

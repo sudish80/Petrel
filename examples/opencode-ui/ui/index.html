@@ -1,0 +1,239 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Petrel Code</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; }
+    body {
+      font-family: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+      background: #0c0e10;
+      color: #d4d8dd;
+      display: flex;
+      font-size: 13px;
+      line-height: 1.55;
+      overflow: hidden;
+    }
+    main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+    #messages { flex: 1; overflow-y: auto; padding: 20px 26px 10px; }
+
+    .user {
+      border-left: 2px solid #6ea8fe;
+      background: #13171d;
+      padding: 10px 14px;
+      margin: 4px 0 18px;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .user .who { color: #6ea8fe; }
+    .thought { color: #7d858f; font-style: italic; margin-bottom: 6px; }
+    .thought b { color: #9aa3ad; font-weight: 400; }
+    .assistant p { margin: 0 0 10px; white-space: pre-wrap; word-break: break-word; }
+    .assistant .hl { color: #e8ecf0; }
+    .tool {
+      color: #79828d;
+      font-size: 12px;
+      margin: 2px 0 2px 14px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .tool .plus { color: #5fb878; }
+    .tool .name { color: #a9b2bd; }
+    .dim { color: #79828d; }
+    .accent { color: #6ea8fe; }
+    .green { color: #5fb878; }
+    .amber { color: #d8a24a; }
+    .code {
+      background: #101317;
+      border: 1px solid #22262c;
+      border-radius: 4px;
+      padding: 8px 12px;
+      margin: 8px 0 12px;
+      font-size: 12px;
+      white-space: pre;
+      overflow-x: auto;
+    }
+
+    #composer { padding: 10px 26px 14px; }
+    .inputbox {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      background: #15181d;
+      border: 1px solid #2a2f36;
+      border-radius: 6px;
+      padding: 12px 14px;
+    }
+    .inputbox .prompt { color: #6ea8fe; font-size: 15px; }
+    .inputbox input {
+      flex: 1;
+      background: transparent;
+      border: 0;
+      outline: 0;
+      color: #e8ecf0;
+      font: inherit;
+      font-size: 14px;
+    }
+    .inputbox input::placeholder { color: #5f6873; }
+    .inputbox .hint { color: #4d555f; font-size: 11px; }
+    .statusbar {
+      display: flex;
+      justify-content: space-between;
+      padding-top: 9px;
+      font-size: 12px;
+      color: #79828d;
+    }
+    .statusbar .build { color: #6ea8fe; }
+    .statusbar .model { color: #c6ccd3; }
+    .statusbar .right b { color: #c6ccd3; font-weight: 400; }
+
+    aside {
+      width: 300px;
+      flex: none;
+      border-left: 1px solid #20242a;
+      background: #0e1013;
+      padding: 18px 18px;
+      overflow-y: auto;
+    }
+    aside h2 { font-size: 14px; font-weight: 600; color: #e8ecf0; margin-bottom: 16px; }
+    aside h3 {
+      font-size: 11px;
+      font-weight: 400;
+      letter-spacing: .08em;
+      color: #6b737e;
+      margin: 18px 0 8px;
+    }
+    .bar { height: 5px; background: #22262c; border-radius: 3px; overflow: hidden; margin-bottom: 7px; }
+    .bar i { display: block; height: 100%; width: 31%; background: #6ea8fe; }
+    .meta { color: #8b939e; font-size: 12px; margin-bottom: 6px; }
+    .file {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      color: #a9b2bd;
+      padding: 2.5px 0;
+      white-space: nowrap;
+      overflow: hidden;
+    }
+    .file span:first-child { overflow: hidden; text-overflow: ellipsis; margin-right: 8px; }
+    .file .add { color: #5fb878; }
+    .file .del { color: #e06c6c; }
+    .mcp {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12.5px;
+      color: #c6ccd3;
+      padding: 4px 0;
+    }
+    .mcp .st { color: #5fb878; font-size: 11.5px; }
+    .mcp .dot { color: #5fb878; margin-right: 6px; }
+    .kv { display: flex; justify-content: space-between; font-size: 12px; padding: 3px 0; color: #8b939e; }
+    .kv b { color: #c6ccd3; font-weight: 400; }
+  </style>
+</head>
+<body>
+  <main>
+    <div id="messages">
+      <div class="user"><span class="who">›</span> see the codebase</div>
+
+      <div class="thought"><b>Thought:</b> 0.8s</div>
+      <div class="assistant">
+        <p><span class="hl">Petrel</span> is a Rust desktop framework (Tauri-style) on native WebViews — <span class="accent">wry</span> + <span class="accent">tao</span>, no bundled Chromium. Workspace: 16 crates, 6 plugins, JS/TS packages, 4 templates.</p>
+        <div class="tool"><span class="plus">+</span> <span class="name">read</span> crates/runtime/src/lib.rs</div>
+        <div class="tool"><span class="plus">+</span> <span class="name">read</span> Cargo.toml</div>
+        <div class="tool"><span class="plus">+</span> <span class="name">shell</span> find crates plugins -name "*.rs" | wc -l</div>
+      </div>
+
+      <div class="user"><span class="who">›</span> give me a summary of this project</div>
+
+      <div class="thought"><b>Thought:</b> 2.8s</div>
+      <div class="assistant">
+        <p><span class="hl">Petrel</span> is an open-source, Rust-based desktop framework for lightweight cross-platform apps with HTML/CSS/JS/TS frontends and a Rust backend, rendering in native WebViews instead of a bundled browser.</p>
+        <p><span class="hl">Core:</span> <span class="accent">petrel-runtime</span> (Builder/Runtime, JSON IPC bridge, event loop), capability-based security, hardware profiles (ultralite/balanced/performance), and a permission-gated plugin system.</p>
+        <div class="tool"><span class="plus">+</span> <span class="name">shell</span> cargo test --workspace <span class="dim">→ 94 passed</span></div>
+        <div class="tool"><span class="plus">+</span> <span class="name">read</span> documentation/architecture.md</div>
+        <p class="dim" id="extra"></p>
+      </div>
+    </div>
+
+    <div id="composer">
+      <div class="inputbox">
+        <span class="prompt">›</span>
+        <input id="msg" placeholder='Ask anything…  "Type /commands"' autocomplete="off" />
+        <span class="hint">ctrl+p commands</span>
+      </div>
+      <div class="statusbar">
+        <div><span class="build">Build</span> · <span class="model">Muse Ember 1.1 Free</span> · max</div>
+        <div class="right"><b>320.6K (31%)</b> ctrl+p &nbsp;·&nbsp; <b>~/Tauri+</b> · main</div>
+      </div>
+    </div>
+  </main>
+
+  <aside>
+    <h2>Exploring the codebase</h2>
+
+    <h3>CONTEXT</h3>
+    <div class="bar"><i></i></div>
+    <div class="meta">320,586 tokens · 31% used</div>
+    <div class="file"><span>crates/runtime/src/lib.rs</span><span><span class="add">+412</span></span></div>
+    <div class="file"><span>crates/plugin-system/src/registry.rs</span><span><span class="add">+18</span> <span class="del">−4</span></span></div>
+    <div class="file"><span>crates/cli/src/main.rs</span><span><span class="add">+310</span></span></div>
+    <div class="file"><span>plugins/process/src/lib.rs</span><span><span class="add">+246</span></span></div>
+    <div class="file"><span>documentation/architecture.md</span><span><span class="add">+9</span></span></div>
+
+    <h3>MCP</h3>
+    <div class="mcp"><span><span class="dot">●</span>colab-mcp</span><span class="st">Connected</span></div>
+    <div class="mcp"><span><span class="dot">●</span>youtube-data</span><span class="st">Connected</span></div>
+    <div class="mcp"><span><span class="dot">●</span>youtube-transcript</span><span class="st">Connected</span></div>
+
+    <h3>SESSION</h3>
+    <div class="kv"><span>model</span><b>Muse Ember 1.1 Free</b></div>
+    <div class="kv"><span>profile</span><b>balanced</b></div>
+    <div class="kv"><span>tokens</span><b>320.6K (31%)</b></div>
+    <div class="kv"><span>branch</span><b>main</b></div>
+    <div class="kv"><span>tests</span><b class="green">94 passed</b></div>
+  </aside>
+
+  <script>
+    const messages = document.getElementById('messages');
+    const input = document.getElementById('msg');
+
+    function addUser(text) {
+      const el = document.createElement('div');
+      el.className = 'user';
+      el.innerHTML = '<span class="who">›</span> ';
+      el.appendChild(document.createTextNode(text));
+      messages.appendChild(el);
+      messages.scrollTop = messages.scrollHeight;
+    }
+
+    function addAssistant(text) {
+      const wrap = document.createElement('div');
+      wrap.className = 'assistant';
+      const p = document.createElement('p');
+      p.textContent = text;
+      wrap.appendChild(p);
+      messages.appendChild(wrap);
+      messages.scrollTop = messages.scrollHeight;
+    }
+
+    input.addEventListener('keydown', async (e) => {
+      if (e.key !== 'Enter') return;
+      const text = input.value.trim();
+      if (!text) return;
+      input.value = '';
+      addUser(text);
+      try {
+        const result = await window.__petrel__.invoke('chat', { message: text });
+        addAssistant(result.reply);
+      } catch (err) {
+        addAssistant('IPC error: ' + err.message);
+      }
+    });
+    input.focus();
+  </script>
+</body>
+</html>
