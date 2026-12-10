@@ -1,11 +1,12 @@
 //! Application packaging.
 //!
-//! Phase 6 status: **portable bundles are implemented** — a directory
-//! containing the binary, any extra files, and a `petrel-package.json`
-//! manifest with per-file sizes and FNV-1a checksums. Installer formats
-//! (MSI/NSIS, deb/rpm, AppImage, macOS bundle) and code signing are not
-//! implemented yet and are reported as [`BundlerError::Unsupported`]
-//! instead of being faked.
+//! Phase 6 status: **portable bundles and Debian packages are
+//! implemented** — a portable bundle is a directory containing the
+//! binary, any extra files, and a `petrel-package.json` manifest with
+//! per-file sizes and FNV-1a checksums; a `.deb` is built with the
+//! system `dpkg-deb` tool. Remaining installer formats (MSI/NSIS, rpm,
+//! AppImage, macOS bundle) and code signing are not implemented yet and
+//! are reported as [`BundlerError::Unsupported`] instead of being faked.
 
 use std::fs;
 use std::io::Read as _;
@@ -77,8 +78,12 @@ pub struct PackageManifest {
 
 #[derive(Debug, Error)]
 pub enum BundlerError {
-    #[error("packaging format `{}` is not supported yet (only `portable` is implemented)", .0.as_str())]
+    #[error("packaging format `{}` is not supported yet (implemented: portable, deb)", .0.as_str())]
     Unsupported(PackageFormat),
+    #[error("required packaging tool `{0}` not found")]
+    ToolMissing(&'static str),
+    #[error("packaging tool failed: {0}")]
+    ToolFailed(String),
     #[error("binary not found: {}", .0.display())]
     BinaryNotFound(PathBuf),
     #[error("invalid package request: {0}")]
@@ -115,48 +120,14 @@ fn file_name_of(path: &Path) -> Result<String> {
         .ok_or_else(|| BundlerError::Invalid(format!("path has no file name: {}", path.display())))
 }
 
-/// Describe what [`create_portable_package`] would do, step by step.
-/// Formats that cannot be produced yet are reported as such, never
-/// silently skipped.
-pub fn plan(request: &PackageRequest) -> Vec<String> {
-    let mut steps = Vec::new();
-    if request.formats.is_empty() {
-        steps.push("no formats requested".to_string());
-    }
-    for format in &request.formats {
-        match format {
-            PackageFormat::Portable => {
-                steps.push(format!(
-                    "create portable bundle {}-{}/ with binary {}",
-                    request.identifier, request.version, request.binary
-                ));
-                for extra in &request.extra_files {
-                    steps.push(format!("copy extra file {}", extra.display()));
-                }
-                steps.push("write petrel-package.json manifest (sizes + FNV-1a checksums)".into());
-            }
-            other => steps.push(format!(
-                "unsupported format `{}` (not implemented yet)",
-                other.as_str()
-            )),
-        }
-    }
-    if request.sign {
-        steps.push("code signing requested but not implemented yet".into());
-    }
-    steps
-}
-
-/// Create a portable bundle in `out_dir` and return the bundle directory.
-///
-/// All-or-nothing: if any requested format is not `Portable`, or signing
-/// is requested, this returns an error before writing anything.
-pub fn create_portable_package(request: &PackageRequest, out_dir: &Path) -> Result<PathBuf> {
+/// Validate a request for a single-format package and return the
+/// binary path. All-or-nothing: nothing is written before this passes.
+fn validate_request(request: &PackageRequest, expected: PackageFormat) -> Result<PathBuf> {
     if request.formats.is_empty() {
         return Err(BundlerError::Invalid("no formats requested".into()));
     }
     for format in &request.formats {
-        if *format != PackageFormat::Portable {
+        if *format != expected {
             return Err(BundlerError::Unsupported(*format));
         }
     }
@@ -181,6 +152,56 @@ pub fn create_portable_package(request: &PackageRequest, out_dir: &Path) -> Resu
     if !binary.is_file() {
         return Err(BundlerError::BinaryNotFound(binary));
     }
+    Ok(binary)
+}
+
+/// Describe what packaging would do, step by step.
+/// Formats that cannot be produced yet are reported as such, never
+/// silently skipped.
+pub fn plan(request: &PackageRequest) -> Vec<String> {
+    let mut steps = Vec::new();
+    if request.formats.is_empty() {
+        steps.push("no formats requested".to_string());
+    }
+    for format in &request.formats {
+        match format {
+            PackageFormat::Portable => {
+                steps.push(format!(
+                    "create portable bundle {}-{}/ with binary {}",
+                    request.identifier, request.version, request.binary
+                ));
+                for extra in &request.extra_files {
+                    steps.push(format!("copy extra file {}", extra.display()));
+                }
+                steps.push("write petrel-package.json manifest (sizes + FNV-1a checksums)".into());
+            }
+            PackageFormat::Deb => {
+                steps.push(format!(
+                    "build Debian package {} ({}) with dpkg-deb",
+                    request.identifier, request.binary
+                ));
+                for extra in &request.extra_files {
+                    steps.push(format!("copy extra file {}", extra.display()));
+                }
+            }
+            other => steps.push(format!(
+                "unsupported format `{}` (not implemented yet)",
+                other.as_str()
+            )),
+        }
+    }
+    if request.sign {
+        steps.push("code signing requested but not implemented yet".into());
+    }
+    steps
+}
+
+/// Create a portable bundle in `out_dir` and return the bundle directory.
+///
+/// All-or-nothing: if any requested format is not `Portable`, or signing
+/// is requested, this returns an error before writing anything.
+pub fn create_portable_package(request: &PackageRequest, out_dir: &Path) -> Result<PathBuf> {
+    let binary = validate_request(request, PackageFormat::Portable)?;
 
     let bundle_dir = out_dir.join(format!("{}-{}", request.identifier, request.version));
     fs::create_dir_all(&bundle_dir)?;
@@ -221,6 +242,151 @@ pub fn create_portable_package(request: &PackageRequest, out_dir: &Path) -> Resu
     let json = serde_json::to_string_pretty(&manifest)?;
     fs::write(bundle_dir.join("petrel-package.json"), json)?;
     Ok(bundle_dir)
+}
+
+/// Create a Debian package in `out_dir` using the system `dpkg-deb`
+/// tool, and return the `.deb` path. The binary lands in `/usr/bin`,
+/// extra files in `/usr/share/<identifier>/`.
+///
+/// Requires `dpkg-deb` on `PATH` (present on Debian/Ubuntu); otherwise
+/// returns [`BundlerError::ToolMissing`].
+pub fn create_deb_package(request: &PackageRequest, out_dir: &Path) -> Result<PathBuf> {
+    let binary = validate_request(request, PackageFormat::Deb)?;
+    let arch = match std::env::consts::ARCH {
+        "x86_64" => "amd64",
+        "aarch64" => "arm64",
+        other => {
+            return Err(BundlerError::Invalid(format!(
+                "unsupported deb architecture `{other}`"
+            )))
+        }
+    };
+
+    fs::create_dir_all(out_dir)?;
+    let staging = out_dir.join(format!(
+        ".{}-{}-deb-staging",
+        request.identifier, request.version
+    ));
+    let _ = fs::remove_dir_all(&staging);
+    let result = build_deb(request, &binary, arch, &staging, out_dir);
+    let _ = fs::remove_dir_all(&staging);
+    result
+}
+
+fn build_deb(
+    request: &PackageRequest,
+    binary: &Path,
+    arch: &str,
+    staging: &Path,
+    out_dir: &Path,
+) -> Result<PathBuf> {
+    let debian_dir = staging.join("DEBIAN");
+    let bin_dir = staging.join("usr/bin");
+    let share_dir = staging.join("usr/share").join(&request.identifier);
+    fs::create_dir_all(&debian_dir)?;
+    fs::create_dir_all(&bin_dir)?;
+    fs::create_dir_all(&share_dir)?;
+
+    let mut total_size: u64 = 0;
+    let mut seen_names = std::collections::HashSet::new();
+
+    let binary_name = file_name_of(binary)?;
+    seen_names.insert(binary_name.clone());
+    let binary_dest = bin_dir.join(&binary_name);
+    fs::copy(binary, &binary_dest)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        fs::set_permissions(&binary_dest, fs::Permissions::from_mode(0o755))?;
+    }
+    total_size += fs::metadata(&binary_dest)?.len();
+
+    for source in &request.extra_files {
+        if !source.is_file() {
+            return Err(BundlerError::Invalid(format!(
+                "extra file not found: {}",
+                source.display()
+            )));
+        }
+        let name = file_name_of(source)?;
+        if !seen_names.insert(name.clone()) {
+            return Err(BundlerError::Invalid(format!(
+                "duplicate file name in package: {name}"
+            )));
+        }
+        let dest = share_dir.join(&name);
+        fs::copy(source, &dest)?;
+        total_size += fs::metadata(&dest)?.len();
+    }
+
+    let control = format!(
+        "Package: {}\n\
+         Version: {}\n\
+         Section: utils\n\
+         Priority: optional\n\
+         Architecture: {}\n\
+         Maintainer: Petrel contributors\n\
+         Installed-Size: {}\n\
+         Description: {} (Petrel application)\n\
+         \x20Petrel portable application packaged as a Debian package.\n",
+        request.identifier,
+        request.version,
+        arch,
+        total_size.div_ceil(1024),
+        request.identifier,
+    );
+    fs::write(debian_dir.join("control"), control)?;
+
+    let dest = out_dir.join(format!(
+        "{}_{}_{}.deb",
+        request.identifier, request.version, arch
+    ));
+    let output = std::process::Command::new("dpkg-deb")
+        .args(["--build", "--root-owner-group"])
+        .arg(staging)
+        .arg(&dest)
+        .output()
+        .map_err(|e| match e.kind() {
+            std::io::ErrorKind::NotFound => BundlerError::ToolMissing("dpkg-deb"),
+            _ => BundlerError::Io(e),
+        })?;
+    if !output.status.success() {
+        return Err(BundlerError::ToolFailed(format!(
+            "dpkg-deb failed: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        )));
+    }
+    Ok(dest)
+}
+
+/// Create a package in whichever single format the request asks for.
+/// Mixed-format requests are rejected (call once per format).
+pub fn create_package(request: &PackageRequest, out_dir: &Path) -> Result<PathBuf> {
+    if request.formats.is_empty() {
+        return Err(BundlerError::Invalid("no formats requested".into()));
+    }
+    let first = request.formats[0];
+    if let Some(other) = request.formats.iter().find(|f| **f != first) {
+        // Report an unsupported format if there is one; two different
+        // *supported* formats in one call is a request error.
+        if !matches!(first, PackageFormat::Portable | PackageFormat::Deb)
+            || !matches!(other, PackageFormat::Portable | PackageFormat::Deb)
+        {
+            let unsupported = [first, *other]
+                .into_iter()
+                .find(|f| !matches!(f, PackageFormat::Portable | PackageFormat::Deb))
+                .unwrap_or(*other);
+            return Err(BundlerError::Unsupported(unsupported));
+        }
+        return Err(BundlerError::Invalid(
+            "mixed formats in one request; call once per format".into(),
+        ));
+    }
+    match first {
+        PackageFormat::Portable => create_portable_package(request, out_dir),
+        PackageFormat::Deb => create_deb_package(request, out_dir),
+        other => Err(BundlerError::Unsupported(other)),
+    }
 }
 
 #[cfg(test)]
@@ -308,6 +474,62 @@ mod tests {
         )
         .unwrap_err();
         assert!(matches!(err, BundlerError::BinaryNotFound(_)), "{err:?}");
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn deb_package_builds_and_passes_dpkg_info() {
+        // Skip (pass) when dpkg-deb is unavailable, e.g. non-Debian CI.
+        let available = std::process::Command::new("dpkg-deb")
+            .arg("--version")
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false);
+        if !available {
+            return;
+        }
+        let root = temp_dir("deb");
+        let binary = root.join("petrel-demo");
+        fs::write(&binary, b"fake-binary").unwrap();
+        let extra = root.join("petrel.toml");
+        fs::write(&extra, b"name = \"demo\"\n").unwrap();
+
+        let mut req = request(&binary, vec![PackageFormat::Deb]);
+        req.extra_files = vec![extra];
+        let deb = create_package(&req, &root.join("dist")).unwrap();
+
+        let arch = if cfg!(target_arch = "aarch64") {
+            "arm64"
+        } else {
+            "amd64"
+        };
+        assert_eq!(
+            deb,
+            root.join(format!("dist/app.demo.demo_0.1.0_{arch}.deb"))
+        );
+        assert!(deb.is_file() && fs::metadata(&deb).unwrap().len() > 0);
+        // Staging directory is cleaned up.
+        assert!(!root.join("dist/.app.demo.demo-0.1.0-deb-staging").exists());
+
+        let info = std::process::Command::new("dpkg-deb")
+            .args(["--info"])
+            .arg(&deb)
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&info.stdout).into_owned();
+        assert!(text.contains("Package: app.demo.demo"), "{text}");
+        assert!(text.contains(&format!("Architecture: {arch}")), "{text}");
+
+        // Payload listing contains the binary under /usr/bin.
+        let contents = std::process::Command::new("dpkg-deb")
+            .args(["--contents"])
+            .arg(&deb)
+            .output()
+            .unwrap();
+        let listing = String::from_utf8_lossy(&contents.stdout).into_owned();
+        assert!(listing.contains("usr/bin/petrel-demo"), "{listing}");
+
         fs::remove_dir_all(&root).unwrap();
     }
 

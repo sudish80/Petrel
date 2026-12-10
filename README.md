@@ -11,8 +11,9 @@ it stays small, fast, and frugal with memory.
 > Status: **Core runtime Phases 1–4, plus Phase 5 (`petrel optimize`) and
 > Phase 6 slices (portable packaging, update-feed checking)** — an independent
 > branded workspace over upstream crates: `wry` for native WebViews, `tao`
-> for native windows. Installer formats (MSI/deb/AppImage/…) are not yet
-> implemented and are reported as unsupported rather than faked.
+> for native windows. Debian packages are implemented; other installer
+> formats (MSI/NSIS/AppImage/…) are not yet implemented and are reported
+> as unsupported rather than faked.
 
 ## Why Petrel
 

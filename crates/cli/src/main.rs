@@ -54,7 +54,7 @@ enum Commands {
     },
     /// Package the current project into a portable bundle (Phase 6)
     Package {
-        /// Package format (only `portable` is implemented)
+        /// Package format: portable | deb
         #[arg(long, default_value = "portable")]
         format: String,
         /// Path to the binary to package (default: `target/release/<crate>`)
@@ -83,6 +83,11 @@ enum Commands {
         /// Path to a JSON update feed (`{"releases": [...]}`)
         #[arg(long)]
         feed: Option<PathBuf>,
+        /// Attempt to install this downloaded artifact for the newest
+        /// release (requires a configured signature verifier; the CLI
+        /// has none and will refuse — see petrel-updater library API)
+        #[arg(long)]
+        install: Option<PathBuf>,
     },
     /// Install framework tooling (Phase 6)
     Install,
@@ -116,7 +121,7 @@ fn main() {
         } => cmd_package(&project, &format, binary.as_deref()),
         Commands::Optimize { apply, project } => cmd_optimize(&project, apply),
         Commands::Profile { profile, project } => cmd_profile(&profile, &project),
-        Commands::Update { feed } => cmd_update(feed.as_deref()),
+        Commands::Update { feed, install } => cmd_update(feed.as_deref(), install.as_deref()),
         Commands::Install => stub("install", 6),
     };
     if let Err(e) = result {
@@ -532,11 +537,15 @@ fn cmd_optimize(project: &Path, apply: bool) -> Result<(), String> {
 }
 
 fn cmd_package(project: &Path, format: &str, binary: Option<&Path>) -> Result<(), String> {
-    if format != "portable" {
-        return Err(format!(
-            "unsupported package format `{format}` (supported: portable)"
-        ));
-    }
+    let package_format = match format {
+        "portable" => petrel_bundler::PackageFormat::Portable,
+        "deb" => petrel_bundler::PackageFormat::Deb,
+        other => {
+            return Err(format!(
+                "unsupported package format `{other}` (supported: portable, deb)"
+            ))
+        }
+    };
     let project = resolve_project(project)?;
     let cargo_raw =
         std::fs::read_to_string(project.join("Cargo.toml")).map_err(|e| e.to_string())?;
@@ -581,19 +590,27 @@ fn cmd_package(project: &Path, format: &str, binary: Option<&Path>) -> Result<()
         identifier,
         version,
         icon: None,
-        formats: vec![petrel_bundler::PackageFormat::Portable],
+        formats: vec![package_format],
         sign: false,
         extra_files,
     };
-    let bundle = petrel_bundler::create_portable_package(&request, &project.join("dist"))
+    let created = petrel_bundler::create_package(&request, &project.join("dist"))
         .map_err(|e| e.to_string())?;
-    println!("created portable bundle: {}", bundle.display());
+    match package_format {
+        petrel_bundler::PackageFormat::Deb => {
+            println!("created deb package: {}", created.display())
+        }
+        _ => println!("created portable bundle: {}", created.display()),
+    }
     Ok(())
 }
 
-fn cmd_update(feed: Option<&Path>) -> Result<(), String> {
+fn cmd_update(feed: Option<&Path>, install: Option<&Path>) -> Result<(), String> {
     let current = env!("CARGO_PKG_VERSION");
     let Some(feed_path) = feed else {
+        if install.is_some() {
+            return Err("petrel update --install requires --feed <feed.json>".into());
+        }
         println!(
             "petrel update: no update feed configured (current version {current}); \
              pass --feed <feed.json> to check for updates"
@@ -616,6 +633,14 @@ fn cmd_update(feed: Option<&Path>) -> Result<(), String> {
                     "present, not verified by this check"
                 }
             );
+            if install.is_some() {
+                return Err(
+                    "installing updates from the CLI is not supported: no signature \
+                     verifier is configured; use the petrel-updater library \
+                     install_update API with your verifier"
+                        .into(),
+                );
+            }
         }
         None => println!("up to date (current {current})"),
     }

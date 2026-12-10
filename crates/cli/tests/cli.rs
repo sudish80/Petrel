@@ -231,7 +231,7 @@ fn package_creates_portable_bundle() {
     let project = root.join("demo");
 
     // Unsupported formats fail loudly instead of faking success.
-    let out = run(&["package", "--format", "deb", "."], &project);
+    let out = run(&["package", "--format", "msi", "."], &project);
     assert!(!out.status.success());
     assert!(
         String::from_utf8_lossy(&out.stderr).contains("unsupported package format"),
@@ -263,6 +263,26 @@ fn package_creates_portable_bundle() {
         manifest.contains("\"identifier\": \"app.demo.demo\""),
         "{manifest}"
     );
+
+    // Debian format goes through dpkg-deb when available.
+    #[cfg(target_os = "linux")]
+    {
+        let out = run(&["package", "--format", "deb", "."], &project);
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(text.contains("created deb package"), "{text}");
+        let arch = if cfg!(target_arch = "aarch64") {
+            "arm64"
+        } else {
+            "amd64"
+        };
+        let deb = project.join(format!("dist/app.demo.demo_0.1.0_{arch}.deb"));
+        assert!(deb.is_file(), "deb missing: {}", deb.display());
+    }
 
     std::fs::remove_dir_all(&root).unwrap();
 }
@@ -311,6 +331,24 @@ fn update_checks_feed() {
     );
     let text = String::from_utf8_lossy(&out.stdout);
     assert!(text.contains("up to date"), "{text}");
+
+    // --install refuses: the CLI has no signature verifier configured.
+    std::fs::write(root.join("artifact.bin"), b"fake").unwrap();
+    std::fs::write(
+        root.join("feed.json"),
+        r#"{"releases":[{"version":"9.9.9","signature":[1]}]}"#,
+    )
+    .unwrap();
+    let out = run(
+        &["update", "--feed", "feed.json", "--install", "artifact.bin"],
+        &root,
+    );
+    assert!(!out.status.success());
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("no signature verifier"),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
 
     std::fs::remove_dir_all(&root).unwrap();
 }

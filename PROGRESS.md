@@ -98,3 +98,11 @@ Each cycle records what changed, which files were touched, and the result.
   resolver `JSON.parse`s its argument, so real `invoke()` promises never
   settled — fixed by double-serializing to a JS string literal in the
   runtime and tolerating either form in the bridge.
+- **Step 11 (Phase 6 remainder)**: Updater gained a FIPS-tested streaming
+  SHA-256 (its streaming test caught a real block-buffer bug), release
+  `url`/`checksum` fields, and `install_update` — checksum + caller-verifier
+  gated, atomic copy into place; CLI `--install` refuses honestly (no
+  verifier configured). Bundler gained real `.deb` output via system
+  `dpkg-deb` (verified with `dpkg-deb --info/--contents` in tests) behind a
+  shared request validator and a `create_package` dispatcher; MSI/rpm/
+  AppImage/macOS formats and code signing remain reported-unsupported.

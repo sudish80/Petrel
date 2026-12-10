@@ -13,12 +13,25 @@
 //!
 //! ```json
 //! { "releases": [
-//!     { "version": "1.2.0", "notes": "bug fixes", "signature": [1, 2, 3] }
+//!     { "version": "1.2.0", "notes": "bug fixes", "signature": [1, 2, 3],
+//!       "url": "https://example.com/app-1.2.0", "checksum": "<sha256 hex>" }
 //! ] }
 //! ```
+//!
+//! [`install_update`] copies a *locally downloaded* artifact into place
+//! after checking its SHA-256 against the release checksum (when
+//! present) and asking the caller's verifier to accept its signature.
+//! Downloading over the network is intentionally left to the host app.
+
+pub mod sha256;
+
+use std::io::Read as _;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+
+pub use sha256::Sha256;
 
 #[derive(Debug, Error)]
 pub enum UpdateError {
@@ -26,6 +39,14 @@ pub enum UpdateError {
     Version(String),
     #[error("invalid update feed: {0}")]
     Feed(String),
+    #[error("artifact not found: {}", .0.display())]
+    ArtifactNotFound(PathBuf),
+    #[error("checksum mismatch: expected {expected}, got {actual}")]
+    ChecksumMismatch { expected: String, actual: String },
+    #[error("signature verification failed; refusing to install")]
+    Unverified,
+    #[error("i/o error: {0}")]
+    Io(#[from] std::io::Error),
 }
 
 pub type Result<T> = std::result::Result<T, UpdateError>;
@@ -38,6 +59,12 @@ pub struct Release {
     pub notes: Option<String>,
     #[serde(default)]
     pub signature: Vec<u8>,
+    /// Where the host app can download this release's artifact.
+    #[serde(default)]
+    pub url: Option<String>,
+    /// Expected SHA-256 of the artifact file, lowercase hex.
+    #[serde(default)]
+    pub checksum: Option<String>,
 }
 
 /// Compare dotted numeric versions (`1.2.3`).
@@ -135,6 +162,74 @@ pub fn verify_signature(_release: &Release, _public_key: &[u8]) -> Result<bool> 
     Ok(false)
 }
 
+/// SHA-256 of a file's contents as lowercase hex, streamed in chunks.
+pub fn sha256_hex_file(path: &Path) -> Result<String> {
+    let mut file = std::fs::File::open(path)?;
+    let mut hasher = Sha256::new();
+    let mut buffer = [0u8; 8192];
+    loop {
+        let read = file.read(&mut buffer)?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buffer[..read]);
+    }
+    let digest = hasher.finalize();
+    let mut out = String::with_capacity(digest.len() * 2);
+    for byte in digest {
+        out.push_str(&format!("{byte:02x}"));
+    }
+    Ok(out)
+}
+
+/// Install a downloaded artifact for `release` into `install_dir`.
+///
+/// Order of checks (any failure installs nothing):
+/// 1. the artifact file exists;
+/// 2. when `release.checksum` is set, the file's SHA-256 matches it;
+/// 3. `verifier(release, artifact)` accepts the signature.
+///
+/// The copy goes through a temporary sibling renamed into place, so a
+/// failed/interrupted install never leaves a partial artifact behind.
+/// Returns the installed path.
+pub fn install_update<F>(
+    artifact: &Path,
+    release: &Release,
+    install_dir: &Path,
+    verifier: F,
+) -> Result<PathBuf>
+where
+    F: Fn(&Release, &Path) -> Result<bool>,
+{
+    if !artifact.is_file() {
+        return Err(UpdateError::ArtifactNotFound(artifact.to_path_buf()));
+    }
+    if let Some(expected) = &release.checksum {
+        let actual = sha256_hex_file(artifact)?;
+        if !actual.eq_ignore_ascii_case(expected.trim()) {
+            return Err(UpdateError::ChecksumMismatch {
+                expected: expected.clone(),
+                actual,
+            });
+        }
+    }
+    if !verifier(release, artifact)? {
+        return Err(UpdateError::Unverified);
+    }
+    let file_name = artifact.file_name().ok_or_else(|| {
+        UpdateError::Io(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "artifact path has no file name",
+        ))
+    })?;
+    std::fs::create_dir_all(install_dir)?;
+    let tmp_path = install_dir.join(format!(".{}.tmp", file_name.to_string_lossy()));
+    std::fs::copy(artifact, &tmp_path)?;
+    let dest = install_dir.join(file_name);
+    std::fs::rename(&tmp_path, &dest)?;
+    Ok(dest)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -144,6 +239,8 @@ mod tests {
             version: version.into(),
             notes: None,
             signature: Vec::new(),
+            url: None,
+            checksum: None,
         }
     }
 
@@ -218,5 +315,86 @@ mod tests {
     #[test]
     fn placeholder_verifier_accepts_nothing() {
         assert!(!verify_signature(&release("2.0.0"), b"key").unwrap());
+    }
+
+    fn temp_dir(tag: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("petrel-updater-test-{}-{tag}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn install_copies_artifact_when_checksum_and_signature_pass() {
+        let root = temp_dir("install-ok");
+        let artifact = root.join("app-2.0.0.bin");
+        std::fs::write(&artifact, b"release-bytes").unwrap();
+        let mut rel = release("2.0.0");
+        rel.checksum = Some(crate::sha256::sha256_hex(b"release-bytes"));
+
+        let dest =
+            install_update(&artifact, &rel, &root.join("installed"), |_, _| Ok(true)).unwrap();
+        assert_eq!(std::fs::read(&dest).unwrap(), b"release-bytes");
+        assert_eq!(dest, root.join("installed/app-2.0.0.bin"));
+        // No temp file left behind.
+        assert!(!root.join("installed/.app-2.0.0.bin.tmp").exists());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn install_rejects_checksum_mismatch_and_unverified() {
+        let root = temp_dir("install-reject");
+        let artifact = root.join("app.bin");
+        std::fs::write(&artifact, b"release-bytes").unwrap();
+
+        let mut bad_checksum = release("2.0.0");
+        bad_checksum.checksum = Some("0".repeat(64));
+        let err = install_update(&artifact, &bad_checksum, &root.join("installed"), |_, _| {
+            Ok(true)
+        })
+        .unwrap_err();
+        assert!(
+            matches!(err, UpdateError::ChecksumMismatch { .. }),
+            "{err:?}"
+        );
+
+        // Checksum passes (unset) but the placeholder verifier rejects all.
+        let err = install_update(
+            &artifact,
+            &release("2.0.0"),
+            &root.join("installed"),
+            |r, _| verify_signature(r, b"pinned-key"),
+        )
+        .unwrap_err();
+        assert!(matches!(err, UpdateError::Unverified), "{err:?}");
+        assert!(!root.join("installed").exists());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn install_missing_artifact_is_an_error() {
+        let root = temp_dir("install-missing");
+        let err = install_update(
+            &root.join("nope.bin"),
+            &release("2.0.0"),
+            &root.join("i"),
+            |_, _| Ok(true),
+        )
+        .unwrap_err();
+        assert!(matches!(err, UpdateError::ArtifactNotFound(_)), "{err:?}");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn sha256_hex_file_matches_in_memory() {
+        let root = temp_dir("sha256-file");
+        let path = root.join("data.bin");
+        std::fs::write(&path, b"abc").unwrap();
+        assert_eq!(
+            sha256_hex_file(&path).unwrap(),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+        std::fs::remove_dir_all(&root).unwrap();
     }
 }

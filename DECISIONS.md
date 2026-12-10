@@ -40,6 +40,15 @@ Decisions are recorded so autonomous work remains explainable.
 - **Process plugin is deny-by-default.** The runtime capability check is
   necessary but not sufficient; the plugin additionally requires the
   program to be on its configured `allowed_programs` allowlist.
+- **SHA-256 is implemented locally, signatures stay injectable.** The
+  updater ships a small FIPS-tested streaming SHA-256 for artifact
+  checksums instead of adding a crypto dependency. Authenticity remains
+  the caller's verifier (a closure): `install_update` refuses to install
+  on checksum mismatch or verifier rejection, and the CLI refuses to
+  install at all because it has no verifier configured.
+- **`.deb` packaging shells out to `dpkg-deb`**, the same system-tool
+  pattern as the clipboard/dialog plugins; MSI/NSIS/rpm/AppImage/macOS
+  formats stay honestly `Unsupported`.
 - **Main-thread discipline is enforced, not just documented.** The
   `unsafe Send/Sync` wrappers around `tao`/`wry` handles stay (the IPC bus
   must share them), but the runtime records its building thread and
