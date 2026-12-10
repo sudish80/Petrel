@@ -15,3 +15,5 @@ export * as events from "./events.js";
 export * as system from "./system.js";
 export * as plugin from "./plugins.js";
 export * as filesystem from "./filesystem.js";
+export * as clipboard from "./clipboard.js";
+export * as dialog from "./dialog.js";

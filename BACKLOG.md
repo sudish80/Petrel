@@ -25,8 +25,9 @@ Priorities are reviewed at the start of every autonomous loop cycle.
 4. **Keep JS/TS API surface aligned with the Rust command surface** — only
    implemented commands should be declared; filesystem wrappers must match the
    plugin payloads.
-   ⏳ Command lists statically aligned; `tsc` verification pending (see
-   `BLOCKED.md`). Stale `app:exit` TODO comments to clean up.
+   ⏳ Command lists statically aligned (clipboard/dialog wrappers added with
+   the real plugins, 2026-12-10; stale `app:exit` TODOs removed); `tsc`
+   verification pending (see `BLOCKED.md`).
 5. **Run the full workspace regression suite and fix any fallout** from the
    parallel repair work.
    ✅ Done 2026-12-10: 40/40 tests pass, clippy `-D warnings` clean,

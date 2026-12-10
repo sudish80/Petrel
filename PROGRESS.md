@@ -31,3 +31,12 @@ Each cycle records what changed, which files were touched, and the result.
 - **Step 2**: Added `generated_project_compiles_with_cargo_check` integration
   test — `petrel create` + `cargo check --offline` in a temp project with its
   own target dir. Passes (~127 s; slowest test in the suite).
+- **Step 3**: Implemented the clipboard and dialog plugins (previously
+  6-line scaffolds). Both follow the filesystem-plugin pattern with an
+  injectable backend trait (fake backends in tests: 3 + 4 tests) and a
+  system backend using only `std` + platform tools (`wl-copy`/`xclip`/
+  `xsel`, `pbcopy`/`pbpaste`, `clip`/`Get-Clipboard`; `zenity`/`kdialog`,
+  `osascript`, PowerShell MessageBox). Added JS/TS wrappers
+  (`clipboard.readText/writeText`, `dialog.message/confirm`) and removed
+  stale `app:exit` TODO comments. Still scaffolds: notification, shortcut,
+  process plugins.

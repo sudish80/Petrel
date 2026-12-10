@@ -12,12 +12,7 @@ export function manifest(): Promise<AppManifest> {
   return invoke<AppManifest>("app:manifest");
 }
 
-/**
- * Exit the application with the given exit code.
- *
- * TODO: backend support for `app:exit` is being wired up in parallel with
- * this frontend change; older runtime builds may not register it yet.
- */
+/** Exit the application with the given exit code. */
 export function exit(code = 0): Promise<void> {
   return invoke<void>("app:exit", { code });
 }

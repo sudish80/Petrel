@@ -2,9 +2,9 @@
  * Type definitions for the public Petrel JavaScript API.
  *
  * Only commands implemented by the runtime bridge are declared. Planned but
- * not-yet-implemented surfaces (process, notification, clipboard, dialog,
- * shortcut, database, updater) are intentionally omitted; see the notes at
- * the bottom of this file.
+ * not-yet-implemented surfaces (process, notification, shortcut, database,
+ * updater) are intentionally omitted; see the notes at the bottom of this
+ * file.
  */
 
 export interface Bridge {
@@ -27,6 +27,10 @@ export type Permission =
   | "fs:mkdir"
   | "fs:list_dir"
   | "fs:remove_file"
+  | "clipboard:read_text"
+  | "clipboard:write_text"
+  | "dialog:message"
+  | "dialog:confirm"
   | string;
 
 export interface CapabilitySet {
@@ -51,7 +55,7 @@ export namespace app {
   }
   function manifest(): Promise<Manifest>;
   function version(): Promise<string>;
-  /** TODO: backend support for `app:exit` is being wired up in parallel. */
+  /** Exit the application with the given exit code. */
   function exit(code?: number): Promise<void>;
 }
 
@@ -82,6 +86,26 @@ export namespace filesystem {
   function removeFile(path: string): Promise<RemoveFileResult>;
 }
 
+export namespace clipboard {
+  interface ReadTextResult { text: string }
+  interface WriteTextResult { ok: boolean }
+
+  function readText(): Promise<ReadTextResult>;
+  function writeText(text: string): Promise<WriteTextResult>;
+}
+
+export namespace dialog {
+  interface MessageResult { ok: boolean }
+  interface ConfirmResult { confirmed: boolean }
+  interface Options {
+    title?: string;
+    message: string;
+  }
+
+  function message(options: Options): Promise<MessageResult>;
+  function confirm(options: Options): Promise<ConfirmResult>;
+}
+
 export namespace system {
   interface Info {
     os: string;
@@ -110,8 +134,6 @@ export namespace plugins {
  * are intentionally withheld until the commands exist:
  *  - process     (spawn / output / kill)
  *  - notification (send)
- *  - clipboard    (readText / writeText)
- *  - dialog       (open / save / message)
  *  - shortcut     (register / unregister)
  *  - database     (open / execute / query)
  *  - updater      (check / install)

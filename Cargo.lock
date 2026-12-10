@@ -1621,10 +1621,18 @@ dependencies = [
 [[package]]
 name = "petrel-plugin-clipboard"
 version = "0.1.0"
+dependencies = [
+ "petrel-plugin-system",
+ "serde_json",
+]
 
 [[package]]
 name = "petrel-plugin-dialog"
 version = "0.1.0"
+dependencies = [
+ "petrel-plugin-system",
+ "serde_json",
+]
 
 [[package]]
 name = "petrel-plugin-filesystem"
