@@ -1,0 +1,61 @@
+[workspace]
+members = [
+  "crates/runtime",
+  "crates/runtime-core",
+  "crates/window-manager",
+  "crates/ipc",
+  "crates/resource-manager",
+  "crates/rendering",
+  "crates/native-integration",
+  "crates/process-manager",
+  "crates/plugin-system",
+  "crates/security",
+  "crates/networking",
+  "crates/database",
+  "crates/updater",
+  "crates/cli",
+  "crates/bundler",
+  "crates/sdk",
+  "plugins/filesystem",
+  "plugins/notification",
+  "plugins/clipboard",
+  "plugins/dialog",
+  "plugins/shortcut",
+  "plugins/process",
+  "benchmarks",
+  "examples/hello",
+]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+authors = ["Petrel contributors"]
+repository = "https://github.com/petrel-app/petrel"
+keywords = ["desktop", "webview", "gui", "runtime", "lightweight"]
+categories = ["gui", "development-tools", "web-programming"]
+
+[workspace.dependencies]
+toml = "0.8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+clap = { version = "4", features = ["derive", "env"] }
+wry = "0.57"
+tao = "0.37"
+url = "2"
+once_cell = "1"
+parking_lot = "0.12"
+dirs = "6"
+
+# Petrel crates
+petrel-runtime = { path = "crates/runtime" }
+petrel-runtime-core = { path = "crates/runtime-core" }
+petrel-window-manager = { path = "crates/window-manager" }
+petrel-ipc = { path = "crates/ipc" }
+petrel-resource-manager = { path = "crates/resource-manager" }
+petrel-rendering = { path = "crates/rendering" }
+petrel-plugin-system = { path = "crates/plugin-system" }
+petrel-security = { path = "crates/security" }
+petrel-plugin-filesystem = { path = "plugins/filesystem" }

@@ -1,0 +1,118 @@
+/**
+ * Type definitions for the public Petrel JavaScript API.
+ *
+ * Only commands implemented by the runtime bridge are declared. Planned but
+ * not-yet-implemented surfaces (process, notification, clipboard, dialog,
+ * shortcut, database, updater) are intentionally omitted; see the notes at
+ * the bottom of this file.
+ */
+
+export interface Bridge {
+  invoke<T = unknown>(command: string, payload?: unknown): Promise<T>;
+  listen(name: string, cb: (detail: unknown) => void): void;
+}
+
+declare global {
+  interface Window {
+    __petrel__?: Bridge;
+    __petrel_resolve__?: (json: string) => void;
+  }
+}
+
+/** Permission strings advertised by the runtime and its plugins. */
+export type Permission =
+  | "fs:read_text_file"
+  | "fs:write_text_file"
+  | "fs:exists"
+  | "fs:mkdir"
+  | "fs:list_dir"
+  | "fs:remove_file"
+  | string;
+
+export interface CapabilitySet {
+  permissions: Permission[];
+  scopes?: Array<{ type: "fs" | "exec"; allow: string[]; deny?: string[] }>;
+  description?: string;
+}
+
+/** Invoke a runtime or plugin command. */
+export function invoke<T = unknown>(command: string, payload?: unknown): Promise<T>;
+
+/** Subscribe to an event emitted by the runtime. */
+export function listen(name: string, cb: (detail: unknown) => void): void;
+
+export namespace app {
+  interface Manifest {
+    name: string;
+    version: string;
+    identifier: string;
+    description?: string;
+    authors: string[];
+  }
+  function manifest(): Promise<Manifest>;
+  function version(): Promise<string>;
+  /** TODO: backend support for `app:exit` is being wired up in parallel. */
+  function exit(code?: number): Promise<void>;
+}
+
+export namespace window {
+  function close(label: string): Promise<void>;
+  function minimize(label: string): Promise<void>;
+  function maximize(label: string): Promise<void>;
+  function setTitle(label: string, title: string): Promise<void>;
+  function isMaximized(label: string): Promise<boolean>;
+  // NOTE: `create` is intentionally absent — a frontend `window:create`
+  // command is not implemented in the runtime (windows are created host-side
+  // via `Runtime::create_window`). Planned, not yet available.
+}
+
+export namespace filesystem {
+  interface ReadTextFileResult { content: string }
+  interface WriteTextFileResult { ok: boolean }
+  interface ExistsResult { exists: boolean }
+  interface MkdirResult { ok: boolean }
+  interface ListDirResult { entries: string[] }
+  interface RemoveFileResult { ok: boolean }
+
+  function readTextFile(path: string): Promise<ReadTextFileResult>;
+  function writeTextFile(path: string, content: string): Promise<WriteTextFileResult>;
+  function exists(path: string): Promise<ExistsResult>;
+  function mkdir(path: string): Promise<MkdirResult>;
+  function listDir(path?: string): Promise<ListDirResult>;
+  function removeFile(path: string): Promise<RemoveFileResult>;
+}
+
+export namespace system {
+  interface Info {
+    os: string;
+    arch: string;
+    logicalCpus: number;
+    totalRamBytes: number;
+    availableRamBytes: number;
+  }
+  function info(): Promise<Info>;
+}
+
+export namespace events {
+  type Handler<T = unknown> = (detail: T) => void;
+  function on<T = unknown>(name: string, handler: Handler<T>): void;
+  // NOTE: `emit` is absent — events travel runtime → frontend only; there is
+  // no frontend-to-runtime emit command in the current bridge.
+}
+
+export namespace plugins {
+  interface Info { name: string; version: string; state: string }
+  function list(): Promise<Info[]>;
+}
+
+/*
+ * Planned-only surfaces — NOT implemented by the runtime bridge; declarations
+ * are intentionally withheld until the commands exist:
+ *  - process     (spawn / output / kill)
+ *  - notification (send)
+ *  - clipboard    (readText / writeText)
+ *  - dialog       (open / save / message)
+ *  - shortcut     (register / unregister)
+ *  - database     (open / execute / query)
+ *  - updater      (check / install)
+ */

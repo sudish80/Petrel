@@ -1,0 +1,16 @@
+[package]
+name = "petrel-sdk"
+description = "Petrel sdk module (scaffold; phase target documented in documentation/architecture.md)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+petrel-runtime = { workspace = true }
+petrel-runtime-core = { workspace = true }
+petrel-ipc = { workspace = true }
+petrel-plugin-system = { workspace = true }
+petrel-resource-manager = { workspace = true }
+petrel-security = { workspace = true }
+petrel-window-manager = { workspace = true }

@@ -1,0 +1,27 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>__PROJECT_NAME__</title>
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <style>body { font-family: system-ui, sans-serif; background: #101216; color: #e8e8e8; display: flex; height: 100vh; align-items: center; justify-content: center; }</style>
+</head>
+<body>
+  <div id="root"></div>
+  <script>
+    const { useState, useEffect } = React;
+    function App() {
+      const [reply, setReply] = useState('');
+      useEffect(() => {
+        window.__petrel__.invoke('greet', { name: 'React' }).then(r => setReply(r.reply));
+      }, []);
+      return React.createElement('div', { style: { textAlign: 'center' } },
+        React.createElement('h1', null, '__PROJECT_NAME__'),
+        React.createElement('p', null, 'React 18 rendering inside a Petrel WebView'),
+        React.createElement('pre', null, reply || 'waiting for Rust…'));
+    }
+    ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(App));
+  </script>
+</body>
+</html>

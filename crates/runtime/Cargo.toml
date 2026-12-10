@@ -1,0 +1,23 @@
+[package]
+name = "petrel-runtime"
+description = "Top-level Petrel application runtime facade"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+toml = { workspace = true }
+tao = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+parking_lot = { workspace = true }
+dirs = { workspace = true }
+petrel-runtime-core = { workspace = true }
+petrel-security = { workspace = true }
+petrel-ipc = { workspace = true }
+petrel-resource-manager = { workspace = true }
+petrel-plugin-system = { workspace = true }
+petrel-rendering = { workspace = true }
+petrel-window-manager = { workspace = true }

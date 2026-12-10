@@ -1,0 +1,10 @@
+/target
+**/target
+node_modules
+dist
+build
+*.log
+.idea
+.vscode
+.DS_Store
+*.swp

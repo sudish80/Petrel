@@ -1,0 +1,147 @@
+//! End-to-end tests for the `petrel` CLI.
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+fn cli() -> PathBuf {
+    PathBuf::from(env!("CARGO_BIN_EXE_petrel"))
+}
+
+fn run(args: &[&str], cwd: &std::path::Path) -> Output {
+    Command::new(cli())
+        .args(args)
+        .current_dir(cwd)
+        .output()
+        .expect("run petrel CLI")
+}
+
+/// Canonicalized framework checkout root, matching what the CLI embeds.
+fn repo_root() -> PathBuf {
+    std::fs::canonicalize(Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")).unwrap()
+}
+
+fn temp_dir(tag: &str) -> PathBuf {
+    std::env::temp_dir().join(format!("petrel-cli-test-{}-{tag}", std::process::id()))
+}
+
+#[test]
+fn doctor_reports_toolchain() {
+    let out = run(&["doctor"], std::path::Path::new("."));
+    assert!(out.status.success());
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.contains("Petrel doctor"));
+    assert!(text.contains("rustc"));
+}
+
+#[test]
+fn create_and_clean_project() {
+    let root = temp_dir("clean");
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+
+    let out = run(&["create", "demo", "--template", "vanilla"], &root);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let project = root.join("demo");
+    assert!(project.join("petrel.toml").exists());
+    assert!(project.join("Cargo.toml").exists());
+    assert!(project.join("src/main.rs").exists());
+
+    // The generated Cargo.toml must have every direct dependency the
+    // template source uses, with __PETREL_ROOT__ replaced by the
+    // canonicalized checkout path.
+    let cargo = std::fs::read_to_string(project.join("Cargo.toml")).unwrap();
+    assert!(
+        !cargo.contains("__PETREL_ROOT__"),
+        "placeholder not replaced"
+    );
+    assert!(cargo.contains("petrel-runtime"));
+    assert!(cargo.contains("petrel-window-manager"));
+    assert!(cargo.contains("serde_json"));
+    assert!(cargo.contains("tao"));
+    assert!(cargo.contains(&format!("path = \"{}", repo_root().display())));
+    assert!(cargo.contains(&format!("{}/crates/runtime", repo_root().display())));
+
+    // petrel.toml gets project name and identifier; main.rs must
+    // bootstrap from the config instead of a hardcoded profile.
+    let config = std::fs::read_to_string(project.join("petrel.toml")).unwrap();
+    assert!(config.contains("name = \"demo\""));
+    assert!(config.contains("identifier = \"app.demo.demo\""));
+    assert!(config.contains("profile = \"balanced\""));
+    let main = std::fs::read_to_string(project.join("src/main.rs")).unwrap();
+    assert!(main.contains("RuntimeConfig::from_file"));
+    assert!(main.contains(".config("));
+    assert!(
+        !main.contains("HardwareProfile"),
+        "hardcoded profile remains"
+    );
+
+    let out = run(&["profile", "ultralite", "."], &project);
+    assert!(out.status.success());
+    let config = std::fs::read_to_string(project.join("petrel.toml")).unwrap();
+    assert!(config.contains("profile = \"ultralite\""));
+    // `profile` must stay at the top level, before [permissions].
+    let profile_pos = config.find("profile = \"ultralite\"").unwrap();
+    let permissions_pos = config.find("[permissions]").unwrap();
+    assert!(profile_pos < permissions_pos, "profile not at top level");
+
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn create_react_template_substitutes_deps() {
+    let root = temp_dir("react");
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+
+    let out = run(&["create", "my-app", "--template", "react"], &root);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let project = root.join("my-app");
+    assert!(project.join("ui/index.html").exists());
+
+    let cargo = std::fs::read_to_string(project.join("Cargo.toml")).unwrap();
+    assert!(cargo.contains("name = \"my_app\""));
+    assert!(!cargo.contains("__PETREL_ROOT__"));
+    assert!(cargo.contains(&format!("{}/crates/runtime", repo_root().display())));
+
+    let config = std::fs::read_to_string(project.join("petrel.toml")).unwrap();
+    assert!(config.contains("name = \"my-app\""));
+    assert!(config.contains("identifier = \"app.my.app.myapp\""));
+
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn create_rejects_unknown_template() {
+    let root = temp_dir("unknown");
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+
+    let out = run(&["create", "x", "--template", "nope"], &root);
+    assert!(!out.status.success());
+    let text = String::from_utf8_lossy(&out.stderr);
+    assert!(text.contains("unknown template"));
+
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn create_rejects_invalid_name() {
+    let root = temp_dir("badname");
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+
+    let out = run(&["create", "bad name!"], &root);
+    assert!(!out.status.success());
+    let text = String::from_utf8_lossy(&out.stderr);
+    assert!(text.contains("project name"));
+
+    std::fs::remove_dir_all(&root).unwrap();
+}

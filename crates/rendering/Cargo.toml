@@ -1,0 +1,15 @@
+[package]
+name = "petrel-rendering"
+description = "Native WebView management for Petrel (wry-based)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+wry = { workspace = true }
+raw-window-handle = "0.6"
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+petrel-runtime-core = { workspace = true }

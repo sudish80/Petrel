@@ -1,0 +1,13 @@
+[package]
+name = "petrel-hello"
+description = "Vertical-slice example: window + IPC + resource stats"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+petrel-runtime = { path = "../../crates/runtime" }
+petrel-runtime-core = { path = "../../crates/runtime-core" }
+petrel-window-manager = { path = "../../crates/window-manager" }
+petrel-resource-manager = { path = "../../crates/resource-manager" }
+serde_json = "1"
+tao = "0.37"

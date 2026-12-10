@@ -1,0 +1,11 @@
+[package]
+name = "petrel-security"
+description = "Capability-based permission model for Petrel applications"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+serde = { workspace = true }
+thiserror = { workspace = true }

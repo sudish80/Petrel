@@ -1,0 +1,25 @@
+# Progress
+
+Each cycle records what changed, which files were touched, and the result.
+
+## Cycle 1 — 2026-12-03
+
+- **ORIENT**: Repo has no commits yet; all project files are untracked. Prior
+  review found broken IPC wiring, incomplete config parsing, template
+  dependency errors, plugin/resource bugs, and overpromised JS/TS APIs.
+- **PICK**: P0 item 1 — finish and verify the IPC/window runtime repair that
+  was started before an environment restart.
+- **BUILD**: Completed 2026-12-10. Fixed `petrel-runtime` compile errors
+  (missing `IpcResponse` import, `pending_exit` borrow, `bus` move into the
+  IPC-handler closure, overflowing test literal); fixed the `IpcResponse`
+  wire format (`kind` is now `Ok`/`Err`, matching the injected bridge);
+  fixed plugin `dependency_order` so missing dependencies report
+  `UnmetDependencies` on the declaring plugin; fixed CLI identifier
+  sanitization for hyphenated project names; corrected one impossible
+  assertion in the CLI template test. Result: `cargo test --workspace`
+  40/40 pass, `cargo clippy -- -D warnings` clean, `cargo fmt --check`
+  clean, manually verified a generated project compiles with
+  `cargo check`.
+- **NEXT (Cycle 2)**: Follow the P2/Phase roadmap in order — generated-project
+  integration test, clipboard/dialog plugins, GUI + TypeScript verification,
+  then Phase 5/6 (`optimize`, packaging, updater).

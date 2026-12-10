@@ -1,0 +1,15 @@
+[package]
+name = "petrel-window-manager"
+description = "Native window management for Petrel (tao-based)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+tao = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+petrel-rendering = { workspace = true }
+petrel-runtime-core = { workspace = true }

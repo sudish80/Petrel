@@ -1,0 +1,15 @@
+[package]
+name = "petrel-benchmarks"
+description = "Benchmark suite for the Petrel framework"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+serde_json = { workspace = true }
+petrel-ipc = { workspace = true }
+petrel-security = { workspace = true }
+petrel-resource-manager = { workspace = true }
+petrel-runtime = { workspace = true }
+petrel-runtime-core = { workspace = true }

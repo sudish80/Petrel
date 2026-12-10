@@ -1,0 +1,7 @@
+[package]
+name = "petrel-plugin-dialog"
+description = "Petrel plugin: dialog (scaffold)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
