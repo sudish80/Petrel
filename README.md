@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/logo-full.svg" width="560" alt="Petrel — Rust Desktop Framework" />
+  <img src="assets/logo.png" width="520" alt="Petrel — Rust-based desktop framework" />
 </p>
 
 # Petrel

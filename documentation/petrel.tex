@@ -1,0 +1,474 @@
+% Petrel — complete project documentation.
+% Compile: cd documentation && pdflatex petrel.tex (twice for the TOC).
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{graphicx}
+\usepackage[table]{xcolor}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage[hidelinks]{hyperref}
+
+\graphicspath{{../assets/}}
+\definecolor{petrelteal}{HTML}{0D9488}
+\definecolor{petrelblue}{HTML}{0284C7}
+\definecolor{headergray}{HTML}{E8EEF2}
+\hypersetup{colorlinks=true, linkcolor=petrelblue, urlcolor=petrelblue}
+
+\setlength{\parskip}{0.55em}
+\setlength{\parindent}{0pt}
+\renewcommand{\arraystretch}{1.15}
+
+\newcommand{\cmd}[1]{\texttt{#1}}
+\newcommand{\key}[1]{\texttt{#1}}
+
+\begin{document}
+
+% ---------------------------------------------------------------- title
+\begin{titlepage}
+\centering
+\vspace*{1.2cm}
+
+\includegraphics[width=0.62\textwidth]{logo.png}
+
+\vspace{1.0cm}
+{\Huge\bfseries PETREL\par}
+\vspace{0.35cm}
+{\Large Rust-based desktop framework\par}
+\vspace{0.5cm}
+{\large Complete project documentation\par}
+
+\vspace{2.2cm}
+\begin{tabular}{ll}
+Petrel version & 0.1.0 (workspace) \\
+Date & December 2026 \\
+License & MIT OR Apache-2.0 \\
+Repository layout & 17 Rust crates $\cdot$ 6 plugins $\cdot$ JS/TS packages $\cdot$ 3 examples \\
+Tests & 94 passing (unit + integration) \\
+\end{tabular}
+
+\vfill
+{\small Independent branded workspace built on upstream {\tt wry} (native
+WebViews) and {\tt tao} (native windows/ event loop). No bundled Chromium.}
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+% ---------------------------------------------------------------- 1
+\section{Introduction}
+
+Petrel is an open-source desktop application framework for building
+extremely lightweight, high-performance cross-platform applications with
+HTML, CSS, JavaScript, TypeScript, and Rust. Like the seabird it is named
+after, a Petrel application glides on the updrafts of the operating
+system's native WebView --- WebView2 on Windows, WebKitGTK on Linux, and
+WKWebView on macOS --- instead of hauling a heavy bundled engine, so
+applications stay small, fast, and frugal with memory.
+
+\begin{center}
+\small
+\begin{tabular}{p{3.4cm}p{5.2cm}p{6.2cm}}
+\toprule
+\textbf{Property} & \textbf{Petrel target} & \textbf{Mechanism} \\
+\midrule
+RAM footprint & Minimal; an ultralite profile for 2--4\,GB machines & Hardware profiles, lazy init, resource budgets \\
+Startup & Very fast, lazy module loading & Native WebView, no bundled engine \\
+Bundle size & Small & System WebView only \\
+Rendering & Native WebViews everywhere & {\tt wry} over WebView2 / WebKitGTK / WKWebView \\
+Backend & Rust, modular crates & Selective async; the core is the platform event loop \\
+Security & Capability-based, least privilege & Declarative permissions with typed scopes \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Petrel is not a drop-in replacement for Tauri or Electron; it is an
+independent framework reusing the same proven upstream native components
+({\tt wry}, {\tt tao}, {\tt serde}) under their respective licences,
+which are preserved.
+
+% ---------------------------------------------------------------- 2
+\section{Getting Started}
+
+\subsection{Prerequisites}
+\begin{itemize}
+  \item Rust stable toolchain (edition 2021) with Cargo.
+  \item Linux: WebKitGTK 4.1, GTK 3, and libsoup 3 development packages.
+  \item Node.js 20+ only if you work on the JavaScript/TypeScript packages.
+\end{itemize}
+
+\subsection{Building and testing the workspace}
+\begin{verbatim}
+cargo build --workspace
+cargo test --workspace            # 94 tests at time of writing
+cargo clippy --workspace --all-targets -- -D warnings
+cargo fmt --all -- --check
+\end{verbatim}
+
+\subsection{Creating and running an application}
+\begin{verbatim}
+cargo run -p petrel-cli -- create hello
+cd hello
+cargo run                         # or: petrel dev
+cargo run -p petrel-hello         # bundled vertical-slice example
+cargo run -p petrel-opencode-ui   # OpenCode-style UI example
+cargo run -p petrel-bench-dashboard
+\end{verbatim}
+
+Four project templates are shipped: {\tt vanilla}, {\tt react},
+{\tt vue}, and {\tt svelte}. Generated projects reference the framework
+by a local path (substituted at creation time) because Petrel is not yet
+published to crates.io.
+
+% ---------------------------------------------------------------- 3
+\section{Architecture}
+
+\subsection{Layering}
+The runtime is assembled by a builder. Hardware is detected unless a
+profile was set explicitly (explicit settings always win), capabilities
+are loaded, core commands registered, plugins dependency-ordered and
+initialized, and plugin commands are exposed only when the application
+grants a matching permission. Each window attaches a WebView with an
+injected bridge script; the platform event loop then drives windows,
+IPC callbacks, queued window creation, and periodic maintenance
+(idle cleanup and event-batch flushing).
+
+\begin{center}
+\small
+\begin{tabular}{p{3.6cm}p{11.0cm}}
+\toprule
+\textbf{Crate} & \textbf{Responsibility} \\
+\midrule
+{\tt petrel-runtime} & Facade: {\tt Builder}, {\tt Runtime}, event loop, bridge wiring \\
+{\tt petrel-runtime-core} & Manifest, hardware profiles, lifecycle, errors \\
+{\tt petrel-ipc} & Typed JSON envelopes, command dispatch, event bus + batching \\
+{\tt petrel-window-manager} & Native {\tt tao} windows; persisted state (atomic rename) \\
+{\tt petrel-rendering} & {\tt wry} WebView wrapper; thread-affinity enforced with typed errors \\
+{\tt petrel-security} & Capabilities, permissions, typed scopes \\
+{\tt petrel-resource-manager} & Memory accounting, budgets, cleanup hooks \\
+{\tt petrel-plugin-system} & Plugin trait, registry, dependency ordering \\
+{\tt petrel-process-manager} & Permission-gated subprocess registry \\
+{\tt petrel-native-integration} & OS helpers (system info, open, probes) \\
+{\tt petrel-networking} & Opt-in raw TCP primitives \\
+{\tt petrel-database} & Optional JSON key/value store (SQLite planned) \\
+{\tt petrel-updater} & Feed parsing, SHA-256 checksums, verifier-gated install \\
+{\tt petrel-bundler} & Portable bundles and Debian packages \\
+{\tt petrel-test-suite} & Benchmark/testing suite ({\tt petrel-bench}) \\
+{\tt petrel-cli} & The {\tt petrel} developer CLI \\
+{\tt petrel-sdk} & Public SDK re-exports and prelude \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{Threading model}
+{\tt tao} windows and {\tt wry} WebViews are main-thread affine. The
+runtime records the thread that built it and refuses {\tt create\_window}
+and {\tt run} from any other thread; WebView handle methods verify the
+creating thread and return a typed error off-thread. Frontend
+{\tt window:create} requests are queued by the IPC handler and drained
+by the event loop on the owner thread. The internal
+{\tt unsafe Send/Sync} wrappers around platform handles are documented
+at each site with these invariants.
+
+% ---------------------------------------------------------------- 4
+\section{Configuration}
+
+Applications are described by {\tt petrel.toml} (parsed into
+{\tt RuntimeConfig}) and/or the builder API. Root keys include {\tt name},
+{\tt version}, {\tt identifier}, {\tt profile}, and a
+{\tt [permissions]} table ({\tt [capabilities]} is an accepted alias;
+specifying both is an error).
+
+\subsection{Hardware profiles}
+\begin{center}
+\small
+\begin{tabular}{p{2.6cm}p{2.2cm}p{9.8cm}}
+\toprule
+\textbf{Profile} & \textbf{RAM} & \textbf{Behaviour} \\
+\midrule
+Ultralite & 2--4\,GB & Lazy unloading, 16\,MiB cache budget, event batching, 0.25$\times$ animation, 1 worker, single instance \\
+Balanced & 4--8\,GB & Standard features, 64\,MiB cache budget, batching, full animation, 2 workers \\
+Performance & 8\,GB+ & 256\,MiB cache budget, no batching, 4 workers, multiple instances \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Detection reads real memory figures on Linux ({\tt /proc/meminfo}),
+macOS ({\tt sysctl}/{\tt vm\_stat}), and Windows (PowerShell CIM), with
+exact 4\,GiB / 8\,GiB profile-boundary tests.
+
+% ---------------------------------------------------------------- 5
+\section{Runtime API}
+
+\begin{verbatim}
+// Build and run a Petrel application
+let runtime = Builder::new()
+    .manifest(AppManifest { name: "hello".into(), /* ... */ })
+    .profile(HardwareProfile::Balanced)   // optional; auto-detected otherwise
+    .build()?;
+
+runtime.on("greet", |payload| { /* trusted app command */ });
+runtime.emit("ready", json!({}));          // broadcast to all windows
+runtime.emit_to("main", "notice", json!({})); // one window only
+runtime.create_window(&event_loop, "main", options, html)?;
+runtime.run(event_loop);                    // never returns
+\end{verbatim}
+
+Lifecycle states are {\tt Starting, Running, Suspended, Stopping,
+Stopped} with a validated transition table. Closing the last window
+ends the application; {\tt app:exit} honours a requested exit code;
+plugin cleanup and window-state persistence run during shutdown.
+
+% ---------------------------------------------------------------- 6
+\section{IPC and the Frontend Bridge}
+
+Frontend-to-Rust calls are JSON envelopes dispatched through the IPC
+bus to capability-checked handlers; Rust-to-frontend events are
+delivered as {\tt petrel:<name>} custom events, optionally batched.
+
+\begin{verbatim}
+{ "id": 7, "command": "greet", "payload": { "name": "petrel" } }
+{ "kind": "Ok",  "id": 7, "value": { "reply": "hi petrel" } }
+{ "kind": "Err", "id": 7, "error": "unknown command `nope`" }
+\end{verbatim}
+
+The injected bridge exposes {\tt window.\_\_petrel\_\_} with
+{\tt invoke} (Promise-based request/response) and {\tt listen}
+(event subscription). The runtime delivers responses as JS string
+literals that the bridge {\tt JSON.parse}s; malformed inbound JSON is
+ignored without panicking. Note that {\tt petrel-ipc} is synchronous
+JSON internally: there is no timeout, cancellation, or binary-payload
+API (binary data must be base64-encoded by callers).
+
+Core commands compiled into every runtime include
+{\tt app:manifest}, {\tt app:version}, {\tt app:exit},
+{\tt system:info}, {\tt window:create/close/minimize/maximize},
+{\tt window:set\_title}, {\tt window:is\_maximized}, and
+{\tt plugin:list}.
+
+% ---------------------------------------------------------------- 7
+\section{Security Model}
+
+Petrel is capability-based with least privilege:
+
+\begin{itemize}
+  \item Commands compiled into the application binary are trusted by construction.
+  \item Plugin commands are registered only when a granted capability matches.
+  \item Capabilities carry typed scopes (filesystem paths, executables); scope checks run at dispatch time.
+  \item The filesystem plugin additionally confines every path to its base directory, rejecting {\tt ..} and symlink escapes.
+  \item The process plugin is deny-by-default: programs must be on a configured allowlist on top of the capability check.
+  \item Dialogs escape script strings per platform; notifications pass payloads via argv/environment, never a shell.
+  \item DevTools are enabled only in debug builds that opt in. Applications should set their own Content Security Policy.
+\end{itemize}
+
+Known gaps, documented rather than hidden: there is no Origin validation
+in the IPC path (the bridge exists only inside app-owned WebViews), no
+CSP is injected by the runtime, and plugin isolation is in-process
+capability gating --- WebAssembly isolation is planned.
+
+% ---------------------------------------------------------------- 8
+\section{Plugins}
+
+Plugins are versioned units with declared dependencies and required
+permissions, initialized in dependency order. All six bundled plugins
+are implemented:
+
+\begin{center}
+\small
+\begin{longtable}{p{2.8cm}p{5.4cm}p{6.4cm}}
+\toprule
+\textbf{Plugin} & \textbf{Commands} & \textbf{Backend} \\
+\midrule
+\endhead
+filesystem & {\tt fs:read\_text\_file}, {\tt fs:write\_text\_file}, {\tt fs:exists}, {\tt fs:mkdir}, {\tt fs:list\_dir}, {\tt fs:remove\_file} & Base-directory confined std fs \\
+clipboard & {\tt clipboard:read\_text}, {\tt clipboard:write\_text} & {\tt wl-copy}/{\tt xclip}/{\tt xsel}, {\tt pbcopy}, {\tt clip.exe} \\
+dialog & {\tt dialog:message}, {\tt dialog:confirm} & {\tt zenity}/{\tt kdialog}, {\tt osascript}, PowerShell MessageBox \\
+process & {\tt process:run}, {\tt process:spawn}, {\tt process:kill} & {\tt petrel-process-manager} with allowlist policy \\
+notification & {\tt notification:send} & {\tt notify-send}, {\tt osascript}, PowerShell toast \\
+shortcut & {\tt shortcut:register/unregister/list} & Local accelerator registry (not OS-global hotkeys) \\
+\bottomrule
+\end{longtable}
+\end{center}
+
+% ---------------------------------------------------------------- 9
+\section{JavaScript and TypeScript APIs}
+
+{\tt @petrel/js} ({\tt packages/javascript-api}) and
+{\tt @petrel/typescript-api} (declarations) expose only commands that
+exist: {\tt app} (manifest/version/exit), {\tt window} (including queued
+{\tt create}), {\tt system.info}, {\tt events.on}, {\tt plugin.list},
+{\tt filesystem.*}, {\tt clipboard.*}, {\tt dialog.*},
+{\tt process.*}, {\tt notification.send}, and {\tt shortcut.*}.
+Both packages type-check cleanly (0 diagnostics); the declarations are
+also compiled in CI.
+
+% ---------------------------------------------------------------- 10
+\section{Command-Line Interface}
+
+\begin{center}
+\small
+\begin{longtable}{p{3.6cm}p{11.0cm}}
+\toprule
+\textbf{Command} & \textbf{Behaviour} \\
+\midrule
+\endhead
+{\tt petrel create <name> [--template]} & Scaffold from vanilla/react/vue/svelte; substitutes name, identifier, crate name, and the local framework path \\
+{\tt petrel dev} / {\tt petrel build} & {\tt cargo run} / {\tt cargo build --release} in the project \\
+{\tt petrel doctor} & Toolchain, hardware, WebKitGTK, and display report \\
+{\tt petrel profile <p>} & Set the hardware profile in {\tt petrel.toml} (top-level key) \\
+{\tt petrel optimize [--apply]} & Report hardware/profile and recommended {\tt [profile.release]} settings; {\tt --apply} writes only missing keys \\
+{\tt petrel package [--format portable|deb] [--binary]} & Portable bundle or Debian package under {\tt dist/} \\
+{\tt petrel update [--feed f] [--install a]} & Check a JSON update feed; install refuses (no verifier configured in CLI) \\
+{\tt petrel bench} & Run the benchmark suite binary \\
+{\tt petrel clean} / {\tt petrel plugin list} & Remove {\tt target/} / list bundled plugins \\
+\bottomrule
+\end{longtable}
+\end{center}
+
+{\tt petrel plugin add} remains a documented stub (Phase 4).
+
+% ---------------------------------------------------------------- 11
+\section{Packaging and Updates}
+
+\paragraph{Portable bundles} contain the binary, extra files such as
+{\tt petrel.toml}, and a {\tt petrel-package.json} manifest with
+per-file sizes and FNV-1a checksums.
+
+\paragraph{Debian packages} are built with the system {\tt dpkg-deb}:
+binary in {\tt /usr/bin}, extras in {\tt /usr/share/<identifier>}, with
+a generated control file. MSI, NSIS, RPM, AppImage, and macOS bundle
+formats --- and code signing --- are not implemented and return typed
+errors instead of fake success.
+
+\paragraph{Updates} are feed-driven: a JSON feed lists releases with
+version, notes, signature bytes, URL, and SHA-256 checksum. The updater
+selects the newest newer release, optionally filtered through a
+caller-supplied signature verifier, and can install a downloaded
+artifact after checksum and verifier gates, via an atomic copy.
+Downloading itself is left to the host application; the built-in
+{\tt verify\_signature} placeholder always reports {\tt false}, so
+nothing unverified can install through the library defaults either.
+
+% ---------------------------------------------------------------- 12
+\section{Examples}
+
+\begin{itemize}
+  \item {\tt examples/hello} --- vertical slice: window, {\tt greet} and {\tt resource:stats} IPC commands.
+  \item {\tt examples/opencode-ui} --- OpenCode-style chat TUI look-alike with a live Rust {\tt chat} command.
+  \item {\tt examples/bench-dashboard} --- live CPU/RAM polling, FPS meter, suite runner, export.
+  \item Templates {\tt vanilla/react/vue/svelte} --- CDN quickstart frontends (Svelte compiles in-browser for the template; precompile in production).
+\end{itemize}
+
+% ---------------------------------------------------------------- 13
+\section{Testing and Benchmarking}
+
+Two harnesses exist: the small {\tt benchmarks} crate (IPC, security,
+resource-stat microbenchmarks) and the comprehensive suite below.
+
+\subsection{petrel-bench suite}
+18 categories: lifecycle, startup, frontend, ipc, events, memory, cpu,
+filesystem, database, window, multiwindow, native, plugins, security,
+network, build, stability, cross-platform. Real workloads only ---
+SQLite against a real database file, TCP/HTTP over loopback, DOM
+workloads in a headless browser engine, timed cargo subprocesses ---
+with per-category timeouts, panic isolation, configurable
+scale/concurrency/duration/payload caps, and skip/unsupported reporting
+with reasons. Reports export JSON/CSV/HTML plus an append-only history.
+
+\begin{verbatim}
+petrel-bench --list
+petrel-bench                              # quick full suite
+petrel-bench ipc events --scale standard
+petrel-bench --compare --out-dir results/ # baseline vs Petrel Runtime
+petrel-bench stability --duration-secs 3600
+\end{verbatim}
+
+\subsection{Recorded baseline (development machine, Dec 2026)}
+i3-8130U, 3.7\,GB RAM, Linux, rustc 1.99. Microbenchmarks: IPC
+round-trip $\approx$898\,ns/op; envelope serde $\approx$1402\,ns/op;
+authorization $\approx$756\,ns/op; {\tt stats()} $\approx$32.6\,\textmu s/op.
+Comparison engine (quick): bare-bus IPC median 1058\,ns vs full Runtime
+1374\,ns (+29.9\%); construction 1.1\,\textmu s vs 120\,\textmu s.
+Frontend (headless Chromium): 50k DOM elements $\approx$2.05\,s;
+10k canvas rects $\approx$97\,ms. These are single-machine internal
+numbers --- no cross-framework claims are made from them.
+
+% ---------------------------------------------------------------- 14
+\section{CI and Cross-Platform}
+
+GitHub Actions jobs: {\tt quality} (fmt, clippy {\tt -D warnings}, tests,
+build), {\tt typescript} (type-check + emit both JS packages),
+{\tt cross-check} (pure-Rust crates compiled for Windows/macOS targets),
+{\tt gui-smoke} (hello example under Xvfb with screenshot artifact), and
+{\tt benchmark}. At the time of writing these workflows are defined but
+have not run on a remote (none is configured).
+
+Platform matrix: WebView2 (Windows), WebKitGTK (Linux), WKWebView
+(macOS) via {\tt wry}. Non-Linux code paths --- clipboard/dialog/
+notification backends, memory probes, hardware detection --- are
+compile-checked and parser-tested with per-OS fixtures; macOS/Windows
+execution is not yet exercised. On the development VM, WebKitGTK paints
+blank content (reproduced with upstream {\tt wry}; page JS and IPC
+demonstrably run), which is why GUI verification relies on window/X11
+behavior checks plus the CI Xvfb job (see {\tt BLOCKED.md}).
+
+% ---------------------------------------------------------------- 15
+\section{Known Limitations and Roadmap}
+
+\begin{itemize}
+  \item Installer formats beyond {\tt .deb} and code signing are unimplemented (typed errors, not fakes).
+  \item The updater has no network client and no built-in signature cryptography; verification is an injected closure.
+  \item {\tt petrel-database} is a JSON key/value store; SQLite lives in the test suite only. Networking is raw TCP (no HTTP/TLS/WebSocket stack).
+  \item The shortcut plugin is an application-local registry, not OS-global hotkeys; tray, menus, deep links, drag-and-drop, and custom protocols have no implementation.
+  \item {\tt petrel plugin add} is a documented Phase~4 stub.
+  \item macOS/Windows execution, GUI pixel verification, and remote CI runs are outstanding (see Section~14).
+\end{itemize}
+
+% ---------------------------------------------------------------- 16
+\section*{Appendix A: Core Command Reference}
+\addcontentsline{toc}{section}{Appendix A: Core Command Reference}
+
+\begin{center}
+\small
+\begin{longtable}{p{4.6cm}p{10.0cm}}
+\toprule
+\textbf{Command} & \textbf{Payload $\rightarrow$ result} \\
+\midrule
+\endhead
+{\tt app:manifest} & --- $\rightarrow$ manifest object \\
+{\tt app:version} & --- $\rightarrow$ version string \\
+{\tt app:exit} & {\tt \{code?\}} $\rightarrow$ null (queued exit) \\
+{\tt system:info} & --- $\rightarrow$ os/arch/cpus/RAM object \\
+{\tt window:create} & {\tt \{label, html, title?, width?, height?\}} $\rightarrow$ {\tt \{queued, label\}} \\
+{\tt window:close} & {\tt \{label?\}} $\rightarrow$ null \\
+{\tt window:minimize} / {\tt window:maximize} & {\tt \{label?\}} $\rightarrow$ null \\
+{\tt window:set\_title} & {\tt \{label?, title\}} $\rightarrow$ null \\
+{\tt window:is\_maximized} & {\tt \{label?\}} $\rightarrow$ bool \\
+{\tt plugin:list} & --- $\rightarrow$ [{name, version, state}] \\
+\bottomrule
+\end{longtable}
+\end{center}
+
+\section*{Appendix B: Glossary}
+\addcontentsline{toc}{section}{Appendix B: Glossary}
+
+\begin{description}
+  \item[Capability] A declarative permission grant (optionally scoped) that must name a command before the bus will dispatch it.
+  \item[Hardware profile] A named bundle of runtime tunables (ultralite/balanced/performance) chosen by detection or explicitly.
+  \item[IPC bus] The in-process dispatch + pub/sub core connecting WebView bridge messages to Rust handlers.
+  \item[Plugin] A versioned, dependency-ordered extension exposing permission-gated commands.
+  \item[Portable bundle] A directory with the binary, extras, and a checksummed manifest; no installer semantics.
+  \item[Scope] Resource restrictions attached to a capability (filesystem paths, executables).
+\end{description}
+
+\vspace{1.5cm}
+\begin{center}
+\small Petrel --- Rust-based desktop framework. Dual-licensed MIT OR Apache-2.0.
+Logo: {\tt assets/logo.png} (primary); vector variants in {\tt assets/logo*.svg}.
+\end{center}
+
+\end{document}
