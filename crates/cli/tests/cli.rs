@@ -119,6 +119,37 @@ fn create_react_template_substitutes_deps() {
 }
 
 #[test]
+fn create_vue_and_svelte_templates_substitute() {
+    for (template, marker) in [("vue", "vue.global.prod.js"), ("svelte", "svelte/compiler")] {
+        let root = temp_dir(template);
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+
+        let name = format!("{template}-app");
+        let out = run(&["create", &name, "--template", template], &root);
+        assert!(
+            out.status.success(),
+            "{template}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let project = root.join(&name);
+
+        let cargo = std::fs::read_to_string(project.join("Cargo.toml")).unwrap();
+        assert!(!cargo.contains("__PETREL_ROOT__"), "{template}: {cargo}");
+        assert!(cargo.contains(&format!("{}/crates/runtime", repo_root().display())), "{template}");
+
+        let config = std::fs::read_to_string(project.join("petrel.toml")).unwrap();
+        assert!(config.contains(&format!("name = \"{name}\"")), "{template}: {config}");
+
+        let html = std::fs::read_to_string(project.join("ui/index.html")).unwrap();
+        assert!(!html.contains("__PROJECT_NAME__"), "{template}: placeholders remain");
+        assert!(html.contains(marker), "{template}: missing framework marker");
+
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+}
+
+#[test]
 fn optimize_reports_recommendations_and_apply_is_idempotent() {
     let root = temp_dir("optimize");
     let _ = std::fs::remove_dir_all(&root);

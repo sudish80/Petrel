@@ -1,0 +1,10 @@
+[package]
+name = "__CRATE__"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+petrel-runtime = { path = "__PETREL_ROOT__/crates/runtime" }
+petrel-window-manager = { path = "__PETREL_ROOT__/crates/window-manager" }
+serde_json = "1"
+tao = "0.37"

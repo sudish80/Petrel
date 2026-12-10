@@ -82,3 +82,9 @@ Each cycle records what changed, which files were touched, and the result.
   replace the `(0, 0)` stub. All pure-Rust crates cross-check clean (zero
   warnings) for Windows and macOS targets locally; added the CI
   `cross-check` job.
+- **Step 9 (templates)**: Added Vue and Svelte project templates (CDN
+  quickstart pattern matching the React template; Svelte compiles its
+  component in-browser via the Svelte 4 compiler ESM build, with a comment
+  directing production apps to precompile). Fixed a latent bug found by the
+  new test: `petrel create` now substitutes placeholders in `ui/index.html`
+  too (React template title was affected).

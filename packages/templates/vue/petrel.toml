@@ -1,0 +1,11 @@
+name = "__PROJECT_NAME__"
+version = "0.1.0"
+identifier = "__IDENTIFIER__"
+profile = "balanced"
+
+[permissions]
+# Permissions granted to plugins. Plugins are only wired up when their
+# permissions appear here. Example:
+# [permissions.sets.filesystem]
+# permissions = ["fs:read_text_file", "fs:write_text_file", "fs:exists", "fs:mkdir", "fs:list_dir", "fs:remove_file"]
+# scopes = [{ type = "fs", allow = ["."], deny = [] }]

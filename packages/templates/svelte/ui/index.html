@@ -1,0 +1,48 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>__PROJECT_NAME__</title>
+  <!--
+    Quickstart template: the Svelte component below is compiled in the
+    browser with the Svelte 4 compiler from a CDN, the same no-build-step
+    pattern the React template uses. For a real app, precompile your
+    .svelte components with a bundler (Vite/SvelteKit) and ship the output.
+  -->
+  <script type="importmap">
+    {
+      "imports": {
+        "svelte": "https://esm.sh/svelte@4.2.19",
+        "svelte/compiler": "https://esm.sh/svelte@4.2.19/compiler",
+        "svelte/internal": "https://esm.sh/svelte@4.2.19/internal"
+      }
+    }
+  </script>
+  <style>body { font-family: system-ui, sans-serif; background: #101216; color: #e8e8e8; display: flex; height: 100vh; align-items: center; justify-content: center; }</style>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="module">
+    const source = `
+      <script>
+        import { onMount } from 'svelte';
+        let reply = 'waiting for Rust…';
+        onMount(async () => {
+          const result = await window.__petrel__.invoke('greet', { name: 'Svelte' });
+          reply = result.reply;
+        });
+      <\/script>
+      <div style="text-align: center">
+        <h1>__PROJECT_NAME__</h1>
+        <p>Svelte 4 inside a Petrel WebView (compiled in-browser for this template)</p>
+        <pre>{reply}</pre>
+      </div>`;
+
+    const { compile } = await import('svelte/compiler');
+    const { js } = compile(source, { format: 'esm' });
+    const blob = new Blob([js.code], { type: 'text/javascript' });
+    const mod = await import(URL.createObjectURL(blob));
+    new mod.default({ target: document.getElementById('root') });
+  </script>
+</body>
+</html>

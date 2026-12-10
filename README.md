@@ -49,7 +49,7 @@ crates/
 packages/
   javascript-api     @petrel/js      – runtime bridge (invoke, listen, …)
   typescript-api     @petrel/ts      – typed wrappers over the bridge
-  templates          project templates (vanilla, React)
+  templates          project templates (vanilla, React, Vue, Svelte)
 plugins/
   filesystem notification clipboard dialog shortcut process
 benchmarks/  examples/  documentation/  tests/  tools/

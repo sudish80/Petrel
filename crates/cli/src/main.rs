@@ -21,7 +21,7 @@ enum Commands {
     Create {
         /// Project name (also used for the crate name)
         name: String,
-        /// Template: vanilla | react
+        /// Template: vanilla | react | vue | svelte
         #[arg(long, default_value = "vanilla")]
         template: String,
     },
@@ -135,9 +135,11 @@ fn cmd_create(name: &str, template: &str) -> Result<(), String> {
     let template_dir = match template {
         "vanilla" => repo_path("packages/templates/vanilla"),
         "react" => repo_path("packages/templates/react"),
+        "vue" => repo_path("packages/templates/vue"),
+        "svelte" => repo_path("packages/templates/svelte"),
         other => {
             return Err(format!(
-                "unknown template `{other}` (available: vanilla, react)"
+                "unknown template `{other}` (available: vanilla, react, vue, svelte)"
             ))
         }
     };
@@ -167,6 +169,10 @@ fn cmd_create(name: &str, template: &str) -> Result<(), String> {
     substitute(&target.join("petrel.toml"), &replacements)?;
     substitute(&target.join("Cargo.toml"), &replacements)?;
     substitute(&target.join("src/main.rs"), &replacements)?;
+    let ui_index = target.join("ui/index.html");
+    if ui_index.exists() {
+        substitute(&ui_index, &replacements)?;
+    }
     println!("created project `{name}` at {}", target.display());
     println!("  next: cd {name} && petrel dev");
     Ok(())
