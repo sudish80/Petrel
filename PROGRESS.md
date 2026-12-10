@@ -50,3 +50,12 @@ Each cycle records what changed, which files were touched, and the result.
   missing clipboard tool. Screenshots remain blocked — Mutter ignores
   external raise/move/activate/hide attempts while the focused fullscreen
   terminal covers the app window (see `BLOCKED.md`, narrowed).
+- **Step 5**: Phase 5/6 slices. `petrel optimize` reports hardware/profile
+  and recommended `[profile.release]` settings, `--apply` writes only the
+  missing keys (idempotent; CLI test added). `petrel-bundler` creates
+  portable bundles (binary + extras + `petrel-package.json` manifest with
+  sizes and FNV-1a checksums); other formats and signing error honestly;
+  `petrel package [--format] [--binary]` wired up with an end-to-end test.
+  `petrel-updater` parses JSON feeds and selects the newest newer release
+  (plus caller-verified selection); `petrel update --feed` is check-only.
+  Full suite, clippy, and fmt re-verified after the changes.

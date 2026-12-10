@@ -8,8 +8,11 @@ Like the seabird it is named after, a Petrel application *glides* on the updraft
 the native operating system WebView — instead of hauling a heavy bundled engine — so
 it stays small, fast, and frugal with memory.
 
-> Status: **Phase 1–2 foundation** (independent branded workspace over upstream
-> Tauri crates: `wry` for native WebViews, `tao` for native windows).
+> Status: **Core runtime Phases 1–4, plus Phase 5 (`petrel optimize`) and
+> Phase 6 slices (portable packaging, update-feed checking)** — an independent
+> branded workspace over upstream crates: `wry` for native WebViews, `tao`
+> for native windows. Installer formats (MSI/deb/AppImage/…) are not yet
+> implemented and are reported as unsupported rather than faked.
 
 ## Why Petrel
 

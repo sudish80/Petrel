@@ -52,13 +52,23 @@ enum Commands {
         #[command(subcommand)]
         action: PluginAction,
     },
-    /// Package the current project (Phase 6)
+    /// Package the current project into a portable bundle (Phase 6)
     Package {
+        /// Package format (only `portable` is implemented)
+        #[arg(long, default_value = "portable")]
+        format: String,
+        /// Path to the binary to package (default: `target/release/<crate>`)
+        #[arg(long)]
+        binary: Option<PathBuf>,
         #[arg(default_value = ".")]
         project: PathBuf,
     },
-    /// Optimize the current project (Phase 5)
+    /// Optimize the current project (Phase 5): report, and with --apply
+    /// write, recommended Cargo release-profile settings for its profile
     Optimize {
+        /// Write the recommended settings to Cargo.toml
+        #[arg(long)]
+        apply: bool,
         #[arg(default_value = ".")]
         project: PathBuf,
     },
@@ -68,8 +78,12 @@ enum Commands {
         #[arg(default_value = ".")]
         project: PathBuf,
     },
-    /// Check for framework updates (Phase 6)
-    Update,
+    /// Check an update feed for a newer release (Phase 6)
+    Update {
+        /// Path to a JSON update feed (`{"releases": [...]}`)
+        #[arg(long)]
+        feed: Option<PathBuf>,
+    },
     /// Install framework tooling (Phase 6)
     Install,
 }
@@ -95,14 +109,14 @@ fn main() {
             PluginAction::List => cmd_plugin_list(),
             PluginAction::Add { name } => stub(&format!("plugin add {name}"), 4),
         },
-        Commands::Package { project } => {
-            stub(&format!("package (project: {})", project.display()), 6)
-        }
-        Commands::Optimize { project } => {
-            stub(&format!("optimize (project: {})", project.display()), 5)
-        }
+        Commands::Package {
+            format,
+            binary,
+            project,
+        } => cmd_package(&project, &format, binary.as_deref()),
+        Commands::Optimize { apply, project } => cmd_optimize(&project, apply),
         Commands::Profile { profile, project } => cmd_profile(&profile, &project),
-        Commands::Update => stub("update", 6),
+        Commands::Update { feed } => cmd_update(feed.as_deref()),
         Commands::Install => stub("install", 6),
     };
     if let Err(e) = result {
@@ -324,6 +338,280 @@ fn cmd_plugin_list() -> Result<(), String> {
                 println!("{}", entry.file_name().to_string_lossy());
             }
         }
+    }
+    Ok(())
+}
+
+/// Read a top-level `key = "value"` string from a TOML document
+/// (stops at the first table header).
+fn toml_top_level_value(raw: &str, key: &str) -> Option<String> {
+    for line in raw.lines() {
+        let line = line.trim();
+        if line.starts_with('[') {
+            break;
+        }
+        if let Some((k, v)) = line.split_once('=') {
+            if k.trim() == key {
+                return Some(v.trim().trim_matches('"').to_string());
+            }
+        }
+    }
+    None
+}
+
+/// Read `key = "value"` from a named TOML table section.
+fn toml_section_value(raw: &str, section: &str, key: &str) -> Option<String> {
+    let header = format!("[{section}]");
+    let mut in_section = false;
+    for line in raw.lines() {
+        let line = line.trim();
+        if line.starts_with('[') {
+            in_section = line == header;
+            continue;
+        }
+        if in_section {
+            if let Some((k, v)) = line.split_once('=') {
+                if k.trim() == key {
+                    return Some(v.trim().trim_matches('"').to_string());
+                }
+            }
+        }
+    }
+    None
+}
+
+/// `(key, value)` pairs set in `[profile.release]`, in file order.
+fn release_section_settings(raw: &str) -> Vec<(String, String)> {
+    let mut settings = Vec::new();
+    let mut in_section = false;
+    for line in raw.lines() {
+        let line = line.trim();
+        if line.starts_with('[') {
+            in_section = line == "[profile.release]";
+            continue;
+        }
+        if in_section {
+            if let Some((k, v)) = line.split_once('=') {
+                settings.push((k.trim().to_string(), v.trim().to_string()));
+            }
+        }
+    }
+    settings
+}
+
+fn profile_name(profile: petrel_runtime_core::HardwareProfile) -> &'static str {
+    use petrel_runtime_core::HardwareProfile;
+    match profile {
+        HardwareProfile::Ultralite => "ultralite",
+        HardwareProfile::Balanced => "balanced",
+        HardwareProfile::Performance => "performance",
+    }
+}
+
+/// Recommended `[profile.release]` settings (TOML literals) per profile.
+fn recommended_release_settings(profile: &str) -> Vec<(&'static str, &'static str)> {
+    let opt_level = if profile == "ultralite" { "\"s\"" } else { "3" };
+    vec![
+        ("opt-level", opt_level),
+        ("lto", "\"thin\""),
+        ("strip", "true"),
+    ]
+}
+
+/// Insert any missing recommended keys into `[profile.release]`,
+/// creating the section at the end of the file when absent.
+/// Existing values are never overwritten.
+fn apply_release_settings(raw: &str, recommended: &[(&str, &str)]) -> String {
+    let existing = release_section_settings(raw);
+    let missing: Vec<(&str, &str)> = recommended
+        .iter()
+        .copied()
+        .filter(|(key, _)| !existing.iter().any(|(k, _)| k == key))
+        .collect();
+    if missing.is_empty() {
+        return raw.to_string();
+    }
+    let mut lines: Vec<String> = raw.lines().map(str::to_string).collect();
+    let section_at = lines.iter().position(|l| l.trim() == "[profile.release]");
+    match section_at {
+        None => {
+            lines.push(String::new());
+            lines.push("[profile.release]".to_string());
+            for (key, value) in missing {
+                lines.push(format!("{key} = {value}"));
+            }
+        }
+        Some(start) => {
+            // Insert at the end of the section (before the next table).
+            let insert_at = lines[start + 1..]
+                .iter()
+                .position(|l| l.trim().starts_with('['))
+                .map(|offset| start + 1 + offset)
+                .unwrap_or(lines.len());
+            let new_lines: Vec<String> = missing
+                .iter()
+                .map(|(key, value)| format!("{key} = {value}"))
+                .collect();
+            for (offset, line) in new_lines.into_iter().enumerate() {
+                lines.insert(insert_at + offset, line);
+            }
+        }
+    }
+    let mut out = lines.join("\n");
+    out.push('\n');
+    out
+}
+
+fn cmd_optimize(project: &Path, apply: bool) -> Result<(), String> {
+    let project = resolve_project(project)?;
+    let config_path = project.join("petrel.toml");
+    if !config_path.exists() {
+        return Err("no petrel.toml found in project".into());
+    }
+    let config_raw = std::fs::read_to_string(&config_path).map_err(|e| e.to_string())?;
+    let profile = toml_top_level_value(&config_raw, "profile");
+
+    let hardware = DetectedHardware::detect();
+    let detected = profile_name(hardware.default_profile());
+    // Explicit user settings always win over auto-detection.
+    let effective = profile.clone().unwrap_or_else(|| detected.to_string());
+
+    let cargo_path = project.join("Cargo.toml");
+    let cargo_raw = std::fs::read_to_string(&cargo_path).map_err(|e| e.to_string())?;
+    let release = release_section_settings(&cargo_raw);
+    let recommended = recommended_release_settings(&effective);
+
+    println!("Petrel optimize: {}", project.display());
+    println!(
+        "  profile (petrel.toml): {}",
+        profile.as_deref().unwrap_or("auto (hardware-detected)")
+    );
+    println!("  detected profile     : {detected}");
+    println!(
+        "  effective profile    : {effective} ({} logical CPUs, {} MiB RAM)",
+        hardware.logical_cpus,
+        hardware.total_ram_bytes / (1024 * 1024)
+    );
+    if release.is_empty() {
+        println!("  [profile.release]    : not set");
+    } else {
+        println!("  [profile.release]    :");
+        for (key, value) in &release {
+            println!("    {key} = {value}");
+        }
+    }
+
+    let mut missing = 0;
+    for (key, value) in &recommended {
+        if !release.iter().any(|(k, _)| k == key) {
+            println!("  recommend: {key} = {value}");
+            missing += 1;
+        }
+    }
+    if missing == 0 {
+        println!("  Cargo.toml release profile already matches the recommendations.");
+        return Ok(());
+    }
+    if !apply {
+        println!("Run `petrel optimize --apply` to write the recommended settings.");
+        return Ok(());
+    }
+    let updated = apply_release_settings(&cargo_raw, &recommended);
+    std::fs::write(&cargo_path, updated).map_err(|e| e.to_string())?;
+    println!(
+        "Wrote [profile.release] settings to {}",
+        cargo_path.display()
+    );
+    Ok(())
+}
+
+fn cmd_package(project: &Path, format: &str, binary: Option<&Path>) -> Result<(), String> {
+    if format != "portable" {
+        return Err(format!(
+            "unsupported package format `{format}` (supported: portable)"
+        ));
+    }
+    let project = resolve_project(project)?;
+    let cargo_raw =
+        std::fs::read_to_string(project.join("Cargo.toml")).map_err(|e| e.to_string())?;
+    let package_name = toml_section_value(&cargo_raw, "package", "name")
+        .ok_or_else(|| "no [package] name found in Cargo.toml".to_string())?;
+
+    let binary_path = match binary {
+        Some(path) => path.to_path_buf(),
+        None => {
+            let exe = if cfg!(windows) {
+                format!("{package_name}.exe")
+            } else {
+                package_name.clone()
+            };
+            project.join("target/release").join(exe)
+        }
+    };
+    if !binary_path.is_file() {
+        return Err(format!(
+            "binary not found: {} (run `petrel build` first, or pass --binary <path>)",
+            binary_path.display()
+        ));
+    }
+
+    let config_path = project.join("petrel.toml");
+    let config_raw = if config_path.exists() {
+        std::fs::read_to_string(&config_path).map_err(|e| e.to_string())?
+    } else {
+        String::new()
+    };
+    let identifier = toml_top_level_value(&config_raw, "identifier")
+        .unwrap_or_else(|| format!("app.{}", package_name.replace('-', "_")));
+    let version =
+        toml_top_level_value(&config_raw, "version").unwrap_or_else(|| "0.1.0".to_string());
+
+    let mut extra_files = Vec::new();
+    if config_path.is_file() {
+        extra_files.push(config_path);
+    }
+    let request = petrel_bundler::PackageRequest {
+        binary: binary_path.display().to_string(),
+        identifier,
+        version,
+        icon: None,
+        formats: vec![petrel_bundler::PackageFormat::Portable],
+        sign: false,
+        extra_files,
+    };
+    let bundle = petrel_bundler::create_portable_package(&request, &project.join("dist"))
+        .map_err(|e| e.to_string())?;
+    println!("created portable bundle: {}", bundle.display());
+    Ok(())
+}
+
+fn cmd_update(feed: Option<&Path>) -> Result<(), String> {
+    let current = env!("CARGO_PKG_VERSION");
+    let Some(feed_path) = feed else {
+        println!(
+            "petrel update: no update feed configured (current version {current}); \
+             pass --feed <feed.json> to check for updates"
+        );
+        return Ok(());
+    };
+    let raw = std::fs::read_to_string(feed_path)
+        .map_err(|e| format!("failed to read update feed {}: {e}", feed_path.display()))?;
+    match petrel_updater::select_update_from_feed(current, &raw).map_err(|e| e.to_string())? {
+        Some(release) => {
+            println!("update available: {} (current {current})", release.version);
+            if let Some(notes) = &release.notes {
+                println!("  notes: {notes}");
+            }
+            println!(
+                "  signature: {} (verify before installing any update)",
+                if release.signature.is_empty() {
+                    "none"
+                } else {
+                    "present, not verified by this check"
+                }
+            );
+        }
+        None => println!("up to date (current {current})"),
     }
     Ok(())
 }

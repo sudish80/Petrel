@@ -1,6 +1,6 @@
 [package]
 name = "petrel-bundler"
-description = "Petrel bundler module (scaffold; phase target documented in documentation/architecture.md)"
+description = "Application packaging for Petrel (portable bundles; installer formats planned)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -9,3 +9,4 @@ authors.workspace = true
 [dependencies]
 serde = { workspace = true }
 serde_json = { workspace = true }
+thiserror = { workspace = true }

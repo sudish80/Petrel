@@ -1,10 +1,12 @@
 [package]
 name = "petrel-updater"
-description = "Petrel updater module (scaffold; phase target documented in documentation/architecture.md)"
+description = "Update feed checking and release selection for Petrel"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 authors.workspace = true
 
 [dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
 thiserror = { workspace = true }

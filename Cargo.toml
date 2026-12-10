@@ -58,4 +58,6 @@ petrel-resource-manager = { path = "crates/resource-manager" }
 petrel-rendering = { path = "crates/rendering" }
 petrel-plugin-system = { path = "crates/plugin-system" }
 petrel-security = { path = "crates/security" }
+petrel-bundler = { path = "crates/bundler" }
+petrel-updater = { path = "crates/updater" }
 petrel-plugin-filesystem = { path = "plugins/filesystem" }

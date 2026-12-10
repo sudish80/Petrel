@@ -29,8 +29,8 @@ Petrel does **not** bundle Chromium. Native WebViews are used everywhere.
 | `petrel-native-integration` | OS helpers (system info, open, notifications) |
 | `petrel-networking` | Opt-in TCP primitives |
 | `petrel-database` | Optional JSON key/value store (SQLite planned) |
-| `petrel-updater` | Version checks and signature verification hooks |
-| `petrel-bundler` | Packaging plan (Phase 6) |
+| `petrel-updater` | Update-feed parsing and newest-release selection (check-only; no installer, signature verification is the caller's job) |
+| `petrel-bundler` | Portable bundle creation with a checksummed manifest (installer formats are planned and reported unsupported, Phase 6) |
 | `petrel-cli` | The `petrel` developer CLI |
 | `petrel-sdk` | Public Rust SDK re-exports |
 

@@ -1558,6 +1558,7 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -1565,7 +1566,9 @@ name = "petrel-cli"
 version = "0.1.0"
 dependencies = [
  "clap",
+ "petrel-bundler",
  "petrel-runtime-core",
+ "petrel-updater",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -1748,6 +1751,8 @@ dependencies = [
 name = "petrel-updater"
 version = "0.1.0"
 dependencies = [
+ "serde",
+ "serde_json",
  "thiserror 2.0.21",
 ]
 

@@ -19,3 +19,16 @@ Decisions are recorded so autonomous work remains explainable.
 - **No GUI screenshot verification unless a display is available.** CI/local
   tests avoid launching real windows; UI verification is limited to static
   checks and non-GUI integration tests.
+
+## 2026-12-10
+
+- **Phase 5/6 slices are honest partials.** `petrel optimize` only writes
+  recommended `[profile.release]` keys that are missing (never overwrites
+  user choices, idempotent). `petrel package` produces portable bundles
+  only; installer formats and code signing return errors instead of fake
+  success. `petrel update` checks a JSON feed and reports availability —
+  it does not download, verify signatures, or install anything.
+- **Clipboard/dialog plugins shell out to platform tools** (`wl-copy`/
+  `xclip`/`xsel`, `zenity`/`kdialog`, `pbcopy`, `osascript`, …) via an
+  injectable backend instead of adding GUI dependencies. A missing tool
+  is a clear runtime error, not a panic.

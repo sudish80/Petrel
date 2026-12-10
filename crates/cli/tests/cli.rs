@@ -118,6 +118,160 @@ fn create_react_template_substitutes_deps() {
     std::fs::remove_dir_all(&root).unwrap();
 }
 
+#[test]
+fn optimize_reports_recommendations_and_apply_is_idempotent() {
+    let root = temp_dir("optimize");
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let out = run(&["create", "demo", "--template", "vanilla"], &root);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let project = root.join("demo");
+    let cargo_path = project.join("Cargo.toml");
+    let cargo_before = std::fs::read_to_string(&cargo_path).unwrap();
+
+    // Report-only run: recommends settings, changes nothing.
+    let out = run(&["optimize", "."], &project);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.contains("recommend: opt-level = 3"), "{text}");
+    assert!(text.contains("[profile.release]"), "{text}");
+    assert_eq!(std::fs::read_to_string(&cargo_path).unwrap(), cargo_before);
+
+    // Apply run: writes the section.
+    let out = run(&["optimize", "--apply", "."], &project);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let cargo = std::fs::read_to_string(&cargo_path).unwrap();
+    assert!(cargo.contains("[profile.release]"), "{cargo}");
+    assert!(cargo.contains("opt-level = 3"), "{cargo}");
+    assert!(cargo.contains("lto = \"thin\""), "{cargo}");
+    assert!(cargo.contains("strip = true"), "{cargo}");
+
+    // Idempotent: a second apply changes nothing.
+    let out = run(&["optimize", "--apply", "."], &project);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.contains("already matches"), "{text}");
+    let cargo = std::fs::read_to_string(&cargo_path).unwrap();
+    assert_eq!(cargo.matches("[profile.release]").count(), 1, "{cargo}");
+    assert_eq!(cargo.matches("lto =").count(), 1, "{cargo}");
+
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn package_creates_portable_bundle() {
+    let root = temp_dir("package");
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let out = run(&["create", "demo", "--template", "vanilla"], &root);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let project = root.join("demo");
+
+    // Unsupported formats fail loudly instead of faking success.
+    let out = run(&["package", "--format", "deb", "."], &project);
+    assert!(!out.status.success());
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("unsupported package format"),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    // Pretend `petrel build` produced a release binary.
+    let release_dir = project.join("target/release");
+    std::fs::create_dir_all(&release_dir).unwrap();
+    std::fs::write(release_dir.join("demo"), b"fake-release-binary").unwrap();
+
+    let out = run(&["package", "."], &project);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.contains("created portable bundle"), "{text}");
+
+    let bundle = project.join("dist/app.demo.demo-0.1.0");
+    assert_eq!(
+        std::fs::read(bundle.join("demo")).unwrap(),
+        b"fake-release-binary"
+    );
+    let manifest = std::fs::read_to_string(bundle.join("petrel-package.json")).unwrap();
+    assert!(
+        manifest.contains("\"identifier\": \"app.demo.demo\""),
+        "{manifest}"
+    );
+
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn update_checks_feed() {
+    let root = temp_dir("update");
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+
+    // No feed configured: guidance, not an error.
+    let out = run(&["update"], &root);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.contains("no update feed configured"), "{text}");
+
+    std::fs::write(
+        root.join("feed.json"),
+        r#"{"releases":[{"version":"0.0.1"},{"version":"9.9.9","notes":"new stuff","signature":[1]}]}"#,
+    )
+    .unwrap();
+    let out = run(&["update", "--feed", "feed.json"], &root);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.contains("update available: 9.9.9"), "{text}");
+    assert!(text.contains("new stuff"), "{text}");
+
+    std::fs::write(
+        root.join("feed.json"),
+        r#"{"releases":[{"version":"0.0.1"}]}"#,
+    )
+    .unwrap();
+    let out = run(&["update", "--feed", "feed.json"], &root);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.contains("up to date"), "{text}");
+
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
 /// A freshly generated project must actually compile, not just have the
 /// right placeholder substitutions. This is the slowest test in the suite
 /// (it type-checks the whole petrel runtime stack in the generated
