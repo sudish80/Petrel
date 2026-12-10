@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/logo-full.svg" width="560" alt="Petrel — Rust Desktop Framework" />
+</p>
+
 # Petrel
 
 **Petrel** is an open-source, Rust-based desktop application framework for building
