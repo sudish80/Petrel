@@ -136,14 +136,26 @@ fn create_vue_and_svelte_templates_substitute() {
 
         let cargo = std::fs::read_to_string(project.join("Cargo.toml")).unwrap();
         assert!(!cargo.contains("__PETREL_ROOT__"), "{template}: {cargo}");
-        assert!(cargo.contains(&format!("{}/crates/runtime", repo_root().display())), "{template}");
+        assert!(
+            cargo.contains(&format!("{}/crates/runtime", repo_root().display())),
+            "{template}"
+        );
 
         let config = std::fs::read_to_string(project.join("petrel.toml")).unwrap();
-        assert!(config.contains(&format!("name = \"{name}\"")), "{template}: {config}");
+        assert!(
+            config.contains(&format!("name = \"{name}\"")),
+            "{template}: {config}"
+        );
 
         let html = std::fs::read_to_string(project.join("ui/index.html")).unwrap();
-        assert!(!html.contains("__PROJECT_NAME__"), "{template}: placeholders remain");
-        assert!(html.contains(marker), "{template}: missing framework marker");
+        assert!(
+            !html.contains("__PROJECT_NAME__"),
+            "{template}: placeholders remain"
+        );
+        assert!(
+            html.contains(marker),
+            "{template}: missing framework marker"
+        );
 
         std::fs::remove_dir_all(&root).unwrap();
     }

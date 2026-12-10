@@ -11,7 +11,11 @@ pub const BRIDGE_SCRIPT: &str = r#"
   var seq = 0;
   function resolve(json) {
     var msg;
-    try { msg = JSON.parse(json); } catch (e) { return; }
+    if (typeof json === 'string') {
+      try { msg = JSON.parse(json); } catch (e) { return; }
+    } else {
+      msg = json;
+    }
     var p = pending[msg.id];
     if (!p) return;
     delete pending[msg.id];
@@ -33,3 +37,17 @@ pub const BRIDGE_SCRIPT: &str = r#"
   window.__petrel_resolve__ = resolve;
 })();
 "#;
+
+#[cfg(test)]
+mod tests {
+    use super::BRIDGE_SCRIPT;
+
+    #[test]
+    fn resolver_accepts_string_or_object_payloads() {
+        // The runtime delivers responses as a JSON string literal, but the
+        // resolver must not hang invoke() if it ever receives an object.
+        assert!(BRIDGE_SCRIPT.contains("typeof json === 'string'"));
+        assert!(BRIDGE_SCRIPT.contains("JSON.parse(json)"));
+        assert!(BRIDGE_SCRIPT.contains("msg.kind === 'Ok'"));
+    }
+}

@@ -88,3 +88,13 @@ Each cycle records what changed, which files were touched, and the result.
   directing production apps to precompile). Fixed a latent bug found by the
   new test: `petrel create` now substitutes placeholders in `ui/index.html`
   too (React template title was affected).
+- **Step 10 (window:create)**: Frontend `window:create` implemented as a
+  queued command — the IPC handler validates and enqueues, the event loop
+  drains on `MainEventsCleared` and creates windows on the owner thread
+  (`WindowManager` now takes `&EventLoopWindowTarget`). JS/TS wrappers
+  added. GUI smoke-verified end-to-end (second window created from page
+  JS, confirmed via X11). The smoke test also exposed a real bug unit tests
+  could not see: IPC responses were embedded as JS objects while the bridge
+  resolver `JSON.parse`s its argument, so real `invoke()` promises never
+  settled — fixed by double-serializing to a JS string literal in the
+  runtime and tolerating either form in the bridge.

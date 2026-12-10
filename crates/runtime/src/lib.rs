@@ -115,6 +115,7 @@ impl Builder {
         )));
         let manifest = self.config.manifest.clone();
         let pending_exit: Arc<Mutex<Option<i32>>> = Arc::new(Mutex::new(None));
+        let pending_windows: Arc<Mutex<Vec<PendingWindow>>> = Arc::new(Mutex::new(Vec::new()));
 
         // Core commands exposed to the frontend SDK (compiled in, trusted).
         core_commands(
@@ -124,6 +125,7 @@ impl Builder {
             &hardware,
             &windows,
             &pending_exit,
+            &pending_windows,
         )?;
 
         let plugin_ctx = PluginContext {
@@ -184,6 +186,7 @@ impl Builder {
             lifecycle: Mutex::new(LifecycleState::Starting),
             local_commands,
             pending_exit,
+            pending_windows,
             owner_thread: std::thread::current().id(),
         })
     }
@@ -196,6 +199,7 @@ fn core_commands(
     hardware: &DetectedHardware,
     windows: &Arc<MainThreadWindowManager>,
     pending_exit: &Arc<Mutex<Option<i32>>>,
+    pending_windows: &Arc<Mutex<Vec<PendingWindow>>>,
 ) -> Result<(), Error> {
     let manifest_owned = manifest.clone();
     bus.on("app:manifest", move |_| {
@@ -285,7 +289,71 @@ fn core_commands(
     }
     local.lock().insert("app:exit".into());
 
+    {
+        // Frontend window creation is queued: tao windows may only be
+        // created on the event-loop thread, while IPC handlers can run
+        // on the WebView callback thread. The run loop drains this queue
+        // on `MainEventsCleared` (see `Runtime::drain_pending_windows`).
+        let pending = pending_windows.clone();
+        bus.on("window:create", move |payload| {
+            let request = parse_window_create(payload)?;
+            let label = request.label.clone();
+            pending.lock().push(request);
+            Ok(serde_json::json!({ "queued": true, "label": label }))
+        });
+    }
+    local.lock().insert("window:create".into());
+
     Ok(())
+}
+
+/// A frontend-requested window creation (`window:create`), queued until
+/// the event loop can create it on the owner thread.
+#[derive(Debug, Clone)]
+struct PendingWindow {
+    label: String,
+    options: WindowOptions,
+    html: String,
+}
+
+/// Parse and validate a `window:create` payload:
+/// `{ label, html, title?, width?, height? }`.
+fn parse_window_create(payload: &Value) -> Result<PendingWindow, petrel_ipc::IpcError> {
+    let command = "window:create";
+    let label = payload
+        .get("label")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| petrel_ipc::IpcError::command(command, "missing `label`"))?
+        .to_string();
+    let html = payload
+        .get("html")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| petrel_ipc::IpcError::command(command, "missing `html`"))?
+        .to_string();
+    let title = payload
+        .get("title")
+        .and_then(|v| v.as_str())
+        .unwrap_or(&label)
+        .to_string();
+    let width = payload
+        .get("width")
+        .and_then(|v| v.as_f64())
+        .unwrap_or(800.0);
+    let height = payload
+        .get("height")
+        .and_then(|v| v.as_f64())
+        .unwrap_or(600.0);
+    Ok(PendingWindow {
+        label,
+        options: WindowOptions {
+            title,
+            width,
+            height,
+            ..Default::default()
+        },
+        html,
+    })
 }
 
 /// Verify `current` is the thread that built/owns a runtime or window.
@@ -386,6 +454,8 @@ pub struct Runtime {
     lifecycle: Mutex<LifecycleState>,
     local_commands: Arc<Mutex<HashSet<String>>>,
     pending_exit: Arc<Mutex<Option<i32>>>,
+    /// Frontend `window:create` requests waiting for the event loop.
+    pending_windows: Arc<Mutex<Vec<PendingWindow>>>,
     /// Thread that built this runtime. `tao` windows must be created and
     /// the event loop run on this (main) thread; see `check_owner_thread`.
     owner_thread: std::thread::ThreadId,
@@ -433,6 +503,18 @@ impl Runtime {
         options: WindowOptions,
         html: String,
     ) -> Result<(), Error> {
+        self.create_window_with_target(event_loop, label, options, html)
+    }
+
+    /// Create a window from an event-loop target (used by the run loop
+    /// to drain queued frontend `window:create` requests).
+    fn create_window_with_target(
+        &self,
+        target: &tao::event_loop::EventLoopWindowTarget<()>,
+        label: &str,
+        options: WindowOptions,
+        html: String,
+    ) -> Result<(), Error> {
         check_owner_thread(self.owner_thread, std::thread::current().id())?;
         let content = petrel_rendering::WebViewContent {
             html: Some(html),
@@ -454,7 +536,7 @@ impl Runtime {
         let webview = {
             let mut wm = windows.0.lock();
             wm.create_window_with_builder(
-                event_loop,
+                target,
                 label,
                 options,
                 content,
@@ -464,10 +546,17 @@ impl Runtime {
                         let Some(response) = handle_inbound(&body, &handler_bus) else {
                             return; // malformed request JSON: ignore, no panic
                         };
-                        if let Ok(json) = serde_json::to_string(&response) {
-                            // `json` is a JSON string; embedding it as a JS
-                            // string literal is safe for the resolver.
-                            let js = format!("window.__petrel_resolve__({json});");
+                        // Serialize twice: the inner call produces the
+                        // response JSON text, the outer call wraps it as a
+                        // JS string literal for the bridge resolver (which
+                        // JSON.parses its argument). Embedding the inner
+                        // text directly would pass an object, which the
+                        // resolver cannot parse — invoke() would hang.
+                        let js = serde_json::to_string(&response)
+                            .ok()
+                            .and_then(|json_text| serde_json::to_string(&json_text).ok())
+                            .map(|js_string| format!("window.__petrel_resolve__({js_string});"));
+                        if let Some(js) = js {
                             if let Some(view) = handler_view.lock().as_ref() {
                                 let _ = view.evaluate(&js);
                             }
@@ -488,6 +577,26 @@ impl Runtime {
         Ok(())
     }
 
+    /// Create all queued frontend `window:create` windows on the
+    /// event-loop thread. Failures are reported to stderr and do not
+    /// stop the loop (one bad label must not kill the app).
+    fn drain_pending_windows(&self, target: &tao::event_loop::EventLoopWindowTarget<()>) {
+        let pending: Vec<PendingWindow> = std::mem::take(&mut *self.pending_windows.lock());
+        for request in pending {
+            if let Err(e) = self.create_window_with_target(
+                target,
+                &request.label,
+                request.options,
+                request.html,
+            ) {
+                eprintln!(
+                    "petrel: failed to create queued window `{}`: {e}",
+                    request.label
+                );
+            }
+        }
+    }
+
     /// Run the application main loop.
     pub fn run(self, event_loop: EventLoop<()>) -> ! {
         // The event loop owns the main thread; running it anywhere else
@@ -500,7 +609,7 @@ impl Runtime {
         // ends normally, e.g. the last window closed).
         let mut exit_code: Option<i32> = None;
 
-        event_loop.run(move |event, _el, control_flow| {
+        event_loop.run(move |event, el, control_flow| {
             *control_flow = ControlFlow::Wait;
 
             match event {
@@ -535,6 +644,7 @@ impl Runtime {
                     }
                 }
                 Event::MainEventsCleared => {
+                    runtime.drain_pending_windows(el);
                     runtime.tick();
                     if let Some(code) = runtime.pending_exit.lock().take() {
                         exit_code = Some(code);
@@ -846,6 +956,58 @@ mod tests {
         assert_eq!(seen[1].name, "targeted");
         assert_eq!(seen[1].target.as_deref(), Some("main"));
         drop(seen);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn window_create_queues_validated_requests() {
+        let (runtime, dir) = test_runtime("window-create");
+
+        // Missing html: error response, nothing queued.
+        let response = runtime.bus.handle(IpcRequest {
+            id: 1,
+            command: "window:create".into(),
+            payload: json!({ "label": "second" }),
+        });
+        assert!(
+            matches!(response, IpcResponse::Err { id: 1, .. }),
+            "{response:?}"
+        );
+        assert!(runtime.pending_windows.lock().is_empty());
+
+        // Missing label: error response, nothing queued.
+        let response = runtime.bus.handle(IpcRequest {
+            id: 2,
+            command: "window:create".into(),
+            payload: json!({ "html": "<p>hi</p>" }),
+        });
+        assert!(
+            matches!(response, IpcResponse::Err { id: 2, .. }),
+            "{response:?}"
+        );
+        assert!(runtime.pending_windows.lock().is_empty());
+
+        // Valid request: queued with parsed options (title defaults to label).
+        let response = runtime.bus.handle(IpcRequest {
+            id: 3,
+            command: "window:create".into(),
+            payload: json!({ "label": "second", "html": "<p>hi</p>", "width": 640 }),
+        });
+        match response {
+            IpcResponse::Ok { id: 3, value } => {
+                assert_eq!(value["queued"], true);
+                assert_eq!(value["label"], "second");
+            }
+            other => panic!("expected queued Ok, got {other:?}"),
+        }
+        let pending = runtime.pending_windows.lock();
+        assert_eq!(pending.len(), 1);
+        assert_eq!(pending[0].label, "second");
+        assert_eq!(pending[0].html, "<p>hi</p>");
+        assert_eq!(pending[0].options.title, "second");
+        assert_eq!(pending[0].options.width, 640.0);
+        assert_eq!(pending[0].options.height, 600.0);
+        drop(pending);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

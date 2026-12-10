@@ -2,12 +2,29 @@ import { invoke } from "./bridge.js";
 
 /**
  * Window management commands.
- *
- * NOTE: creating windows from the frontend (`window:create`) is NOT
- * implemented in the runtime — windows are created host-side via
- * `Runtime::create_window` in Rust. A frontend `window:create` command is
- * planned but not yet available, so no wrapper is declared for it.
  */
+
+export interface CreateWindowOptions {
+  label: string;
+  html: string;
+  title?: string;
+  width?: number;
+  height?: number;
+}
+
+export interface CreateWindowResult {
+  queued: boolean;
+  label: string;
+}
+
+/**
+ * Queue a new window for creation by the host event loop. Resolves as
+ * soon as the request is queued — not when the window exists. Creation
+ * failures are reported to the host's stderr.
+ */
+export function create(options: CreateWindowOptions): Promise<CreateWindowResult> {
+  return invoke<CreateWindowResult>("window:create", options);
+}
 
 export function close(label: string): Promise<void> {
   return invoke<void>("window:close", { label });

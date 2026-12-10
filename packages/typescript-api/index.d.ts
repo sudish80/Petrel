@@ -66,14 +66,25 @@ export namespace app {
 }
 
 export namespace window {
+  interface CreateOptions {
+    label: string;
+    html: string;
+    title?: string;
+    width?: number;
+    height?: number;
+  }
+  interface CreateResult {
+    queued: boolean;
+    label: string;
+  }
+
+  /** Queue a new window; resolves when queued, not when created. */
+  function create(options: CreateOptions): Promise<CreateResult>;
   function close(label: string): Promise<void>;
   function minimize(label: string): Promise<void>;
   function maximize(label: string): Promise<void>;
   function setTitle(label: string, title: string): Promise<void>;
   function isMaximized(label: string): Promise<boolean>;
-  // NOTE: `create` is intentionally absent — a frontend `window:create`
-  // command is not implemented in the runtime (windows are created host-side
-  // via `Runtime::create_window`). Planned, not yet available.
 }
 
 export namespace filesystem {

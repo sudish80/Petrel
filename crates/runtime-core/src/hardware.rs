@@ -120,6 +120,7 @@ impl DetectedHardware {
 }
 
 /// Run a read-only probe command and return its stdout on success.
+#[allow(dead_code)] // used by the macOS/Windows memory probes
 fn run_probe(program: &str, args: &[&str]) -> Option<String> {
     let output = std::process::Command::new(program)
         .args(args)
@@ -205,6 +206,7 @@ fn parse_kb(value: &str) -> u64 {
 
 /// Parse a bare integer (bytes) from probe output, tolerating surrounding
 /// whitespace and a trailing newline.
+#[allow(dead_code)] // macOS/Windows probes + tests on every platform
 fn parse_bytes_value(text: &str) -> Option<u64> {
     text.trim().parse::<u64>().ok()
 }

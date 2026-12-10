@@ -8,7 +8,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 use tao::dpi::{LogicalPosition, LogicalSize};
-use tao::event_loop::EventLoop;
+use tao::event_loop::EventLoopWindowTarget;
 use tao::window::{Fullscreen, WindowBuilder};
 use thiserror::Error;
 
@@ -138,7 +138,7 @@ impl WindowManager {
     /// Returns the attached WebView handle.
     pub fn create_window(
         &mut self,
-        event_loop: &EventLoop<()>,
+        event_loop: &EventLoopWindowTarget<()>,
         label: impl Into<String>,
         options: WindowOptions,
         content: WebViewContent,
@@ -152,7 +152,7 @@ impl WindowManager {
     /// IPC handler for frontend commands).
     pub fn create_window_with_builder<F>(
         &mut self,
-        event_loop: &EventLoop<()>,
+        event_loop: &EventLoopWindowTarget<()>,
         label: impl Into<String>,
         options: WindowOptions,
         content: WebViewContent,
