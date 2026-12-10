@@ -106,3 +106,7 @@ Each cycle records what changed, which files were touched, and the result.
   `dpkg-deb` (verified with `dpkg-deb --info/--contents` in tests) behind a
   shared request validator and a `create_package` dispatcher; MSI/rpm/
   AppImage/macOS formats and code signing remain reported-unsupported.
+- **Step 12 (GUI CI)**: Added a `gui-smoke` CI job running the hello example
+  under Xvfb (window-tree assertion + screenshot artifact upload).
+  `BLOCKED.md` updated: local screenshots remain occluded by Mutter, and
+  the CI job has not run yet (no remote configured).

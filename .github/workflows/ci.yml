@@ -53,6 +53,41 @@ jobs:
       - name: Type-check @petrel/ts declarations
         run: packages/javascript-api/node_modules/.bin/tsc -p packages/typescript-api/tsconfig.json
 
+  gui-smoke:
+    # Runs the hello example on a virtual X display: the window must
+    # appear in the X11 tree and a screenshot must be produced/uploaded.
+    # This is the screenshot verification that is occluded by the local
+    # window manager on a developer machine (see BLOCKED.md).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install WebKitGTK and Xvfb
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev xvfb x11-utils scrot
+      - name: Build hello example
+        run: cargo build -p petrel-hello
+      - name: Run hello under Xvfb and capture
+        run: |
+          export DISPLAY=:99
+          Xvfb :99 -screen 0 1280x800x24 &
+          sleep 2
+          timeout 20 ./target/debug/petrel-hello > hello.log 2>&1 &
+          APP_PID=$!
+          sleep 10
+          xwininfo -root -tree | grep -q "Petrel Hello"
+          scrot /tmp/petrel-hello.png
+          test -s /tmp/petrel-hello.png
+          echo "--- hello log ---"
+          cat hello.log
+          kill $APP_PID || true
+      - name: Upload screenshot artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: petrel-hello-screenshot
+          path: /tmp/petrel-hello.png
+          if-no-files-found: warn
+
   benchmark:
     runs-on: ubuntu-latest
     if: github.event_name == 'push'
