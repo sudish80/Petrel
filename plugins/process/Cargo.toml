@@ -1,7 +1,11 @@
 [package]
 name = "petrel-plugin-process"
-description = "Petrel plugin: process (scaffold)"
+description = "Permission-gated process execution plugin for Petrel"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 authors.workspace = true
+[dependencies]
+serde_json = { workspace = true }
+petrel-plugin-system = { workspace = true }
+petrel-process-manager = { workspace = true }

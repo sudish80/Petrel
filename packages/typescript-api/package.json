@@ -1,7 +1,7 @@
 {
   "name": "@petrel/typescript-api",
   "version": "0.1.0",
-  "description": "Typed API surface for Petrel applications (app, window, filesystem, system, events, plugins)",
+  "description": "Typed API surface for Petrel applications (app, window, filesystem, clipboard, dialog, process, notification, shortcut, system, events, plugins)",
   "type": "module",
   "types": "index.d.ts",
   "files": ["index.d.ts", "index.js"],

@@ -2,9 +2,8 @@
  * Type definitions for the public Petrel JavaScript API.
  *
  * Only commands implemented by the runtime bridge are declared. Planned but
- * not-yet-implemented surfaces (process, notification, shortcut, database,
- * updater) are intentionally omitted; see the notes at the bottom of this
- * file.
+ * not-yet-implemented surfaces (database, updater) are intentionally
+ * omitted; see the notes at the bottom of this file.
  */
 
 export interface Bridge {
@@ -31,6 +30,13 @@ export type Permission =
   | "clipboard:write_text"
   | "dialog:message"
   | "dialog:confirm"
+  | "process:run"
+  | "process:spawn"
+  | "process:kill"
+  | "notification:send"
+  | "shortcut:register"
+  | "shortcut:unregister"
+  | "shortcut:list"
   | string;
 
 export interface CapabilitySet {
@@ -106,6 +112,50 @@ export namespace dialog {
   function confirm(options: Options): Promise<ConfirmResult>;
 }
 
+export namespace process {
+  interface RunResult {
+    exitCode: number | null;
+    stdout: string;
+    stderr: string;
+  }
+  interface SpawnResult { id: number }
+  interface KillResult { ok: boolean }
+
+  function run(program: string, args?: string[]): Promise<RunResult>;
+  function spawn(program: string, args?: string[]): Promise<SpawnResult>;
+  function kill(id: number): Promise<KillResult>;
+}
+
+export namespace notification {
+  interface SendResult { ok: boolean }
+  interface SendOptions {
+    title?: string;
+    body: string;
+  }
+
+  function send(options: SendOptions): Promise<SendResult>;
+}
+
+export namespace shortcut {
+  interface RegisterResult {
+    ok: boolean;
+    accelerator: string;
+  }
+  interface UnregisterResult {
+    ok: boolean;
+    accelerator: string;
+  }
+  interface Shortcut {
+    accelerator: string;
+    action: string;
+  }
+  interface ListResult { shortcuts: Shortcut[] }
+
+  function register(accelerator: string, action: string): Promise<RegisterResult>;
+  function unregister(accelerator: string): Promise<UnregisterResult>;
+  function list(): Promise<ListResult>;
+}
+
 export namespace system {
   interface Info {
     os: string;
@@ -132,9 +182,6 @@ export namespace plugins {
 /*
  * Planned-only surfaces — NOT implemented by the runtime bridge; declarations
  * are intentionally withheld until the commands exist:
- *  - process     (spawn / output / kill)
- *  - notification (send)
- *  - shortcut     (register / unregister)
  *  - database     (open / execute / query)
- *  - updater      (check / install)
+ *  - updater      (check / install — feed checking exists in the CLI only)
  */

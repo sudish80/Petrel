@@ -59,3 +59,11 @@ Each cycle records what changed, which files were touched, and the result.
   `petrel-updater` parses JSON feeds and selects the newest newer release
   (plus caller-verified selection); `petrel update --feed` is check-only.
   Full suite, clippy, and fmt re-verified after the changes.
+- **Step 6**: Implemented the remaining three plugin scaffolds, completing
+  the plugin set. `process` wraps `petrel-process-manager` with a
+  deny-by-default program allowlist from plugin config (real `echo` test).
+  `notification` sends via platform tools (`notify-send`/`osascript`/
+  PowerShell toast env payload). `shortcut` is an honest local accelerator
+  registry — validated/normalized bindings, explicitly *not* OS-global
+  hotkeys (see `DECISIONS.md`). JS/TS wrappers added; `tsc` re-verified
+  clean (13 files).

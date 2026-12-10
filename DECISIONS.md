@@ -32,3 +32,11 @@ Decisions are recorded so autonomous work remains explainable.
   `xclip`/`xsel`, `zenity`/`kdialog`, `pbcopy`, `osascript`, …) via an
   injectable backend instead of adding GUI dependencies. A missing tool
   is a clear runtime error, not a panic.
+- **Shortcut plugin is a local registry, not OS-global hotkeys.** Global
+  grab APIs are platform-specific and unavailable via `std` alone, so the
+  plugin validates/normalizes accelerators and stores bindings for the
+  host app to bind locally, and says so in its docs instead of claiming
+  global registration it cannot perform.
+- **Process plugin is deny-by-default.** The runtime capability check is
+  necessary but not sufficient; the plugin additionally requires the
+  program to be on its configured `allowed_programs` allowlist.

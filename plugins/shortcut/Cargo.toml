@@ -1,7 +1,10 @@
 [package]
 name = "petrel-plugin-shortcut"
-description = "Petrel plugin: shortcut (scaffold)"
+description = "Keyboard shortcut registry plugin for Petrel"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 authors.workspace = true
+[dependencies]
+serde_json = { workspace = true }
+petrel-plugin-system = { workspace = true }

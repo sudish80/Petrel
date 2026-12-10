@@ -1650,14 +1650,27 @@ dependencies = [
 [[package]]
 name = "petrel-plugin-notification"
 version = "0.1.0"
+dependencies = [
+ "petrel-plugin-system",
+ "serde_json",
+]
 
 [[package]]
 name = "petrel-plugin-process"
 version = "0.1.0"
+dependencies = [
+ "petrel-plugin-system",
+ "petrel-process-manager",
+ "serde_json",
+]
 
 [[package]]
 name = "petrel-plugin-shortcut"
 version = "0.1.0"
+dependencies = [
+ "petrel-plugin-system",
+ "serde_json",
+]
 
 [[package]]
 name = "petrel-plugin-system"

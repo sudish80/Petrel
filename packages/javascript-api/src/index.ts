@@ -17,3 +17,6 @@ export * as plugin from "./plugins.js";
 export * as filesystem from "./filesystem.js";
 export * as clipboard from "./clipboard.js";
 export * as dialog from "./dialog.js";
+export * as processApi from "./process.js";
+export * as notification from "./notification.js";
+export * as shortcut from "./shortcut.js";

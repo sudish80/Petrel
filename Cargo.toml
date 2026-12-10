@@ -60,4 +60,5 @@ petrel-plugin-system = { path = "crates/plugin-system" }
 petrel-security = { path = "crates/security" }
 petrel-bundler = { path = "crates/bundler" }
 petrel-updater = { path = "crates/updater" }
+petrel-process-manager = { path = "crates/process-manager" }
 petrel-plugin-filesystem = { path = "plugins/filesystem" }
